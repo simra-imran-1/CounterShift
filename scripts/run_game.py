@@ -28,10 +28,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="base")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--bot-demo", action="store_true",
-                    help="cycle the four boss modes on a timer (no AI yet)")
-    ap.add_argument("--easy", action="store_true", help="boss 450 HP, you 160 HP")
-    ap.add_argument("--hard", action="store_true", help="boss 900 HP, you 100 HP")
+    # Until the adaptation policy lands (M6), something has to choose boss modes, and the
+    # honest default is "cycle them all" - otherwise 67-second fight is 66 seconds of
+    # CHASE and the other three modes may as well not exist.
+    ap.add_argument("--bot-demo", dest="bot_demo", action="store_true", default=True,
+                    help="cycle the four boss modes on a timer (default until the policy lands)")
+    ap.add_argument("--no-cycle", dest="bot_demo", action="store_false",
+                    help="boss stays in CHASE forever (useful for learning one fight)")
+    ap.add_argument("--difficulty", "-d", default=None,
+                    choices=["easy", "medium", "hard"],
+                    help="easy ~30s fight, medium ~45s, hard ~75s (default: medium)")
+    # kept as short aliases so muscle memory and old notes still work
+    ap.add_argument("--easy", action="store_true", help="alias for -d easy")
+    ap.add_argument("--hard", action="store_true", help="alias for -d hard")
     ap.add_argument("--boss-hp", type=float, default=None, help="override boss HP")
     ap.add_argument("--player-hp", type=float, default=None, help="override player HP")
     args = ap.parse_args()
@@ -49,26 +58,41 @@ def main() -> int:
     # Balance is a feel question, and feel questions are answered by playing, not by
     # a scripted bot. These switches exist so one session can settle the numbers.
     overrides = {}
-    if args.easy:
-        overrides.update({"boss.max_hp": 450, "player.max_hp": 160})
-    if args.hard:
-        overrides.update({"boss.max_hp": 900, "player.max_hp": 100})
+    want = args.difficulty or ("easy" if args.easy else "hard" if args.hard else
+                               cfg.get("difficulty.default", "medium"))
+    presets = cfg.section("difficulty").get("presets", {})
+    if want in presets:
+        preset = presets[want]
+        overrides.update({"boss.max_hp": preset["boss_hp"],
+                          "player.max_hp": preset["player_hp"]})
+        label = f"difficulty: {want}  (aiming for ~{preset['target_seconds']}s fight)"
     if args.boss_hp is not None:
         overrides["boss.max_hp"] = args.boss_hp
     if args.player_hp is not None:
         overrides["player.max_hp"] = args.player_hp
     if overrides:
         cfg = cfg.with_overrides(overrides)
-        print("balance override: " + ", ".join(f"{k}={v:g}" for k, v in overrides.items()))
+        print(label + "  ·  " + ", ".join(f"{k}={v:g}" for k, v in overrides.items())
+              if want in presets else
+              "balance override: " + ", ".join(f"{k}={v:g}" for k, v in overrides.items()))
 
     app = App(cfg, debug_policy=args.bot_demo, seed=args.seed)
+    if not args.bot_demo:
+        print("boss mode: CHASE only (--no-cycle). The adaptation policy lands at M6.")
     result = app.run()
 
     if result is not None:
-        print(f"\n  {result.outcome.value} after {result.duration:.1f}s "
-              f"| you dealt {result.damage_taken:.0f} | you took {result.damage_dealt:.0f}")
-        print(f"  modes: " + ", ".join(f"{k} {v:.1f}s" for k, v in
-                                       sorted(result.mode_counts.items())) + "\n")
+        who = {"player_win": "YOU WON", "boss_win": "THE BOSS WON"}.get(
+            result.outcome.value, result.outcome.value.upper())
+        print(f"\n  {who}   in {result.duration:.1f}s")
+        print(f"  you dealt {result.damage_taken:.0f} damage, took {result.damage_dealt:.0f}")
+        print(f"  boss spent: " + ", ".join(
+            f"{k} {v:.0f}s" for k, v in sorted(result.mode_counts.items(),
+                                               key=lambda kv: -kv[1])))
+        if args.bot_demo:
+            print("  (modes cycled on a timer: the adaptation policy is not built yet)\n")
+        else:
+            print()
     return 0
 
 

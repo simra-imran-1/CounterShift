@@ -23,6 +23,8 @@ def main() -> int:
     ap.add_argument("--out", default="docs/screens")
     ap.add_argument("--config", default="base")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--difficulty", default="medium",
+                    choices=["easy", "medium", "hard"])
     args = ap.parse_args()
 
     import pygame
@@ -33,7 +35,13 @@ def main() -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    app = App(load_config(args.config), debug_policy=True, seed=args.seed)
+    cfg = load_config(args.config)
+    # use the medium preset so screenshots show representative HP numbers
+    pre = cfg.section("difficulty")["presets"][args.difficulty]
+    cfg = cfg.with_overrides({"boss.max_hp": pre["boss_hp"],
+                              "player_hp": pre["player_hp"],
+                              "player.max_hp": pre["player_hp"]})
+    app = App(cfg, debug_policy=True, seed=args.seed)
 
     def tick(n: int) -> None:
         for _ in range(n):

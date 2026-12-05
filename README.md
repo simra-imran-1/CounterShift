@@ -27,10 +27,23 @@ python scripts/run_game.py --bot-demo   # boss cycles its four modes so you can 
 python scripts/play_headless.py         # same fight, in the terminal, no window
 ```
 
-![SLAM telegraph mid wind-up](docs/screens/slam.png)
+![CounterShift gameplay](docs/screens/chase.png)
 
-*The SLAM wind-up at ~55%: the ring grows in step with the wind-up, and the boss is
-vulnerable through the long recovery. More frames in [`docs/screens/`](docs/screens/).*
+*Mid-fight: the HUD lives in framed bands instead of floating over the arena, the mode
+chip and its plain-language hint are always visible, and the big callout tells you the one
+thing that matters right now — swing, back off, or get out of the ring. More frames in
+[`docs/screens/`](docs/screens/).*
+
+## Difficulty
+
+Fight **length** is the design target; HP is derived from it and then measured, not guessed.
+
+```bash
+python scripts/run_game.py -d easy      # ~30s
+python scripts/run_game.py -d medium    # ~45s (default)
+python scripts/run_game.py -d hard      # ~75s
+python scripts/calibrate_difficulty.py  # re-derive HP if damage numbers change
+```
 
 ---
 

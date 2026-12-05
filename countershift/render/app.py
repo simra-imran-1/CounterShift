@@ -36,7 +36,7 @@ from countershift.entities.intent import Intent
 from countershift.play.fight import Fight
 from countershift.render.arena_view import ArenaView
 from countershift.render.fx import FxManager
-from countershift.render.hud import Hud, HudConfig
+from countershift.render.hud import ARENA_X, TOP_BAND_H, Hud, HudConfig
 from countershift.render.input import KeyboardSource
 from countershift.render.theme import METRICS, PALETTE, TIMING
 
@@ -94,10 +94,16 @@ class App:
         return fight
 
     def _make_view(self) -> ArenaView:
-        w, h = self.screen.get_size()
-        scale = min(w / self.fight.arena.width, h / self.fight.arena.height)
-        offset = ((w - self.fight.arena.width * scale) / 2,
-                  (h - self.fight.arena.height * scale) / 2)
+        """Fit the arena into the framed stage between the two HUD bands."""
+        from countershift.render.hud import ARENA_X, ARENA_Y, BOTTOM_BAND_H, TOP_BAND_H
+
+        top = ARENA_Y
+        bottom = METRICS.logical_h - BOTTOM_BAND_H - 8
+        avail_w = METRICS.logical_w - ARENA_X * 2
+        avail_h = bottom - top
+        scale = min(avail_w / self.fight.arena.width, avail_h / self.fight.arena.height)
+        offset = (ARENA_X + (avail_w - self.fight.arena.width * scale) / 2,
+                  top + (avail_h - self.fight.arena.height * scale) / 2)
         return ArenaView(self.fight.arena, scale=scale, offset=offset)
 
     def _wire_events(self) -> None:
@@ -248,6 +254,7 @@ class App:
 
         # HUD draws in logical space, unshaken — the interface must never wobble
         self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": 0.0})
+        self._draw_callout(snap)
 
         if self.result is not None:
             self.hud.draw_end(self.logical, self.result,
@@ -258,10 +265,9 @@ class App:
             self.logical.blit(surf, surf.get_rect(center=(METRICS.logical_w // 2, 200)))
 
         if self.debug_policy:
-            font = pygame.font.Font(None, 18)
-            tag = font.render("DEBUG MODE CYCLE (no AI yet) — F2 off, 1-4 force mode",
-                              True, (255, 186, 80))
-            self.logical.blit(tag, (28, METRICS.logical_h - 92))
+            self.hud.watermark(
+                self.logical,
+                "modes cycle on a timer — the adaptation policy is not built yet")
 
         if self.screen.get_size() != (METRICS.logical_w, METRICS.logical_h):
             scaled = pygame.transform.smoothscale(
@@ -270,6 +276,53 @@ class App:
         else:
             self.screen.blit(self.logical, (0, 0))
         pygame.display.flip()
+
+    def _draw_callout(self, snap) -> None:
+        """ONE big prompt for the thing that matters this instant.
+
+        This is the answer to "I wasn't sure how to attack". At any moment the player
+        should be able to read a single instruction without parsing anything: swing now,
+        back off, or get out of the ring.
+        """
+        if self.fight.is_over or self.paused:
+            return
+        boss, player = snap.boss, snap.player
+
+        # 1. standing in a slam ring that is about to fire
+        if boss.mode == BossMode.SLAM and boss.telegraph_active and boss.telegraph_fraction > 0.45:
+            if self._in_telegraph(snap):
+                self.hud.banner(self.logical, "GET OUT", PALETTE.danger)
+                return
+
+        # 2. shield is down: the punish window
+        if boss.is_vulnerable:
+            self.hud.banner(self.logical, "HIT IT NOW", PALETTE.boss_vulnerable,
+                            "it takes double damage for a moment")
+            return
+
+        # 3. swinging into a shield
+        if boss.mode == BossMode.SHIELD and not boss.is_vulnerable:
+            if self._in_melee(snap):
+                self.hud.banner(self.logical, "BLOCKED", PALETTE.boss_shielded,
+                                "wait for the drop")
+            return
+
+        # 4. nothing else to say, and the player is in range and ready: prompt the attack
+        if (self._in_melee(snap) and player.attack_cd_remaining <= 0
+                and boss.mode in (BossMode.CHASE, BossMode.REPOSITION)):
+            self.hud.banner(self.logical, "SWING", PALETTE.player)
+
+    def _in_melee(self, snap) -> bool:
+        b, p = snap.boss, snap.player
+        dx, dy = b.pos[0] - p.pos[0], b.pos[1] - p.pos[1]
+        reach = self.fight.player.stats.attack_range + self.fight.boss.stats.radius
+        return dx * dx + dy * dy <= reach * reach
+
+    def _in_telegraph(self, snap) -> bool:
+        b, p = snap.boss, snap.player
+        dx, dy = b.pos[0] - p.pos[0], b.pos[1] - p.pos[1]
+        r = self.fight.boss.stats.slam_radius
+        return dx * dx + dy * dy <= (r + self.fight.player.stats.radius) ** 2
 
     def _style(self):
         """Placeholder until M3/M5: the game is honestly 'observing' right now."""

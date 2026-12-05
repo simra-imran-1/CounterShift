@@ -54,26 +54,55 @@ class ArenaView:
         self._draw_projectiles(surface, snap)
         self._draw_player(surface, snap, player_stats)
         self._draw_boss(surface, snap, boss_stats)
+        self._draw_dodge_window(surface, snap, player_stats)
         if fx is not None:
             fx.draw(surface, snap.t)
 
     # --- floor --------------------------------------------------------------
     def _draw_floor(self, surface: pygame.Surface) -> None:
+        """A lit stage rather than a flat grid.
+
+        Three cheap tricks do most of the work and all of them are draw-order only:
+        a vertical gradient so the floor has depth, brighter major grid lines every
+        fourth cell so the eye can judge distance, and an inset border glow so the play
+        space looks *built* instead of being the colour the rectangles happen to be.
+        """
         rect = pygame.Rect(self.offset[0], self.offset[1],
                            self.arena.width * self.scale, self.arena.height * self.scale)
-        pygame.draw.rect(surface, PALETTE.floor, rect)
 
-        grid = max(32.0, 64.0 * self.scale)
+        # depth gradient: darker at the top edge, lifting toward the viewer
+        bands = 24
+        for i in range(bands):
+            f = i / (bands - 1)
+            band = pygame.Rect(rect.left, rect.top + rect.h * i / bands,
+                               rect.w, rect.h / bands + 1)
+            col = tuple(int(PALETTE.floor[j] * (0.78 + 0.30 * f)) for j in range(3))
+            pygame.draw.rect(surface, col, band)
+
+        # grid, with every 4th line brighter so distances are readable at a glance
+        cell = max(32.0, 64.0 * self.scale)
+        major = 4
+        i = 0
         x = rect.left
         while x < rect.right:
-            pygame.draw.line(surface, PALETTE.floor_grid, (x, rect.top), (x, rect.bottom))
-            x += grid
+            col = PALETTE.floor_grid_major if i % major == 0 else PALETTE.floor_grid
+            pygame.draw.line(surface, col, (x, rect.top), (x, rect.bottom))
+            x += cell
+            i += 1
+        i = 0
         y = rect.top
         while y < rect.bottom:
-            pygame.draw.line(surface, PALETTE.floor_grid, (rect.left, y), (rect.right, y))
-            y += grid
+            col = PALETTE.floor_grid_major if i % major == 0 else PALETTE.floor_grid
+            pygame.draw.line(surface, col, (rect.left, y), (rect.right, y))
+            y += cell
+            i += 1
 
-        pygame.draw.rect(surface, PALETTE.arena_edge, rect, width=2)
+        # soft inner glow on the arena border: two passes, wide and faint then narrow
+        glow = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        pygame.draw.rect(glow, (*PALETTE.arena_glow, 60), rect.inflate(6, 6), 6,
+                         border_radius=8)
+        pygame.draw.rect(glow, (*PALETTE.arena_edge, 235), rect, 2, border_radius=4)
+        surface.blit(glow, (0, 0))
 
     # --- telegraphs ---------------------------------------------------------
     def _draw_telegraphs(self, surface: pygame.Surface, snap: WorldSnapshot,
@@ -94,6 +123,30 @@ class ArenaView:
             self._telegraph_arc(surface, snap, boss_stats, eased)
         elif boss.mode == BossMode.RANGED:
             self._telegraph_lane(surface, snap, eased)
+
+    def _draw_dodge_window(self, surface: pygame.Surface, snap: WorldSnapshot,
+                           player_stats=None) -> None:
+        """Show the i-frame window on screen.
+
+        Measured behaviour: a dodge pressed inside the last 0.18s before impact avoids
+        the hit completely; pressed any earlier it does nothing at all. That is a very
+        narrow, invisible target - so draw it. During the dodge window the player is
+        ringed in white: "press SPACE now". Everywhere else they are not.
+
+        This is not a difficulty reduction. It is making an existing rule legible.
+        """
+        boss = snap.boss
+        if not boss.telegraph_active:
+            return
+        if boss.telegraph_fraction < 0.80:      # roughly the final i-frame span
+            return
+        pos = self._p(snap.player.pos)
+        radius = self._r(player_stats.radius if player_stats else 14) * 2.2
+        glow = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        beat = 0.6 + 0.4 * math.sin(snap.t * 40.0)
+        pygame.draw.circle(glow, (255, 255, 255, int(70 * beat)), pos, int(radius))
+        pygame.draw.circle(glow, (255, 255, 255, 235), pos, int(radius), 3)
+        surface.blit(glow, (0, 0))
 
     def _telegraph_ring(self, surface, snap: WorldSnapshot, boss_stats,
                         eased: float, pulse: float) -> None:

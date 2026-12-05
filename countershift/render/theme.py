@@ -30,11 +30,15 @@ Color = tuple[int, int, int]
 class Palette:
     """All colours in one place. RGB, 0-255."""
 
-    # arena
-    bg: Color = (14, 16, 22)
-    floor: Color = (22, 25, 34)
-    floor_grid: Color = (31, 35, 47)
-    arena_edge: Color = (56, 62, 80)
+    # arena — a dark stage with a visibly LIT floor, so the play space reads as designed
+    # rather than as empty background. Values are spaced far enough apart to see the
+    # difference on a cheap laptop panel or a projector.
+    bg: Color = (10, 11, 16)
+    floor: Color = (26, 30, 42)
+    floor_grid: Color = (36, 42, 58)
+    floor_grid_major: Color = (46, 54, 74)
+    arena_edge: Color = (74, 84, 110)
+    arena_glow: Color = (46, 54, 74)
 
     # player
     player: Color = (86, 227, 214)
@@ -52,10 +56,13 @@ class Palette:
     projectile: Color = (255, 138, 92)
 
     # hud
-    text: Color = (226, 232, 240)
-    text_dim: Color = (140, 152, 172)
-    panel: Color = (18, 21, 29)
-    panel_edge: Color = (44, 50, 66)
+    text: Color = (236, 240, 248)
+    text_dim: Color = (152, 164, 186)
+    text_faint: Color = (104, 114, 134)
+    panel: Color = (16, 19, 27)
+    panel_edge: Color = (52, 60, 80)
+    accent: Color = (120, 200, 255)
+    text_on_color: Color = (13, 15, 21)   # for labels on bright chips
 
     # style chips
     style_aggressive: Color = (255, 122, 89)
@@ -92,10 +99,12 @@ class Metrics:
     hud_pad: int = 12
     hud_corner_radius: int = 6
     bar_height: int = 12
-    font_body: int = 15
-    font_small: int = 12
-    font_chip: int = 13
-    font_title: int = 22
+    font_huge: int = 54        # hitstop banners: DODGE! / VULNERABLE
+    font_big: int = 30         # mode name
+    font_title: int = 24       # section titles
+    font_body: int = 18        # body / key hints
+    font_small: int = 14       # secondary numbers
+    font_tiny: int = 12        # fine print
 
 
 METRICS = Metrics()

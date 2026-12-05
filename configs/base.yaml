@@ -52,6 +52,30 @@ arena:
     jitter_px: 0                # 0 in evaluation, 8-16 feels better for humans
 
 # -----------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
+# Difficulty presets
+# --------------------------------------------------------------------------- #
+# Fight LENGTH is the design target here, not boss HP. Pick the duration you want, then
+# boss_hp follows from how fast a player actually kills things. `target_seconds` is the
+# number to argue about; the HP numbers are the consequence.
+#
+# The three presets are the "easy / medium / hard" ladder. Medium is the default.
+difficulty:
+  presets:
+    easy:
+      target_seconds: 30
+      boss_hp: 1630
+      player_hp: 520
+    medium:
+      target_seconds: 45
+      boss_hp: 2450
+      player_hp: 780
+    hard:
+      target_seconds: 75
+      boss_hp: 4080
+      player_hp: 1300
+  default: medium
+
 # Player
 # -----------------------------------------------------------------------------
 player:
@@ -94,10 +118,10 @@ boss:
   chase:
     speed: 190
     melee_range: 74
-    windup: 0.45                # >= telegraph_min_duration, always
+    windup: 0.60                # >= telegraph_min_duration, always
     active: 0.14
-    recovery: 0.35              # real punish window
-    damage: 18
+    recovery: 0.60              # real punish window
+    damage: 15
     arc_deg: 110
     retreat_patience: 2.0       # leaves CHASE if player keeps running this long
 
