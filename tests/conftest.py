@@ -1,4 +1,4 @@
-"""Shared pytest fixtures: seeded RNG, a base config, and a headless fight.
+"""Shared pytest fixtures: seeded RNG, a base config, and a headless arena.
 
 WHY: every test must be deterministic. No test may use the global ``random`` module or
 the wall clock. If a test needs randomness it takes the ``rng`` fixture.
@@ -10,6 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from countershift.core.arena import Arena
+from countershift.core.config import Config
+from countershift.core.rng import Rng
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,18 +23,16 @@ def repo_root() -> Path:
 
 
 @pytest.fixture()
-def cfg():
-    """Base config. TODO(build): return ``Config.load(REPO_ROOT / 'configs/base.yaml')``."""
-    raise NotImplementedError("return Config.load(REPO_ROOT / 'configs/base.yaml')")
+def cfg() -> Config:
+    """The real base config — tests should exercise the values the game uses."""
+    return Config.load(REPO_ROOT / "configs" / "base.yaml")
 
 
 @pytest.fixture()
-def rng():
-    """Seeded RNG. TODO(build): return ``Rng(seed=1234, stream='test')``."""
-    raise NotImplementedError("return Rng(seed=1234, stream='test')")
+def arena(cfg: Config) -> Arena:
+    return Arena.from_config(cfg.section("arena"))
 
 
 @pytest.fixture()
-def arena():
-    """A 912x552 arena with no obstacles. TODO(build): return ``Arena(912, 552)``."""
-    raise NotImplementedError("return Arena(912, 552)")
+def rng() -> Rng:
+    return Rng(seed=1234, stream="test")

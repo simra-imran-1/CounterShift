@@ -2,50 +2,84 @@
 
 WHY THIS EXISTS
     Experiments are worthless without reproducibility. Every stochastic choice
-    (bot jitter, telegraph timing, epsilon-greedy exploration, spawn offsets) pulls
-    from a ``Rng`` derived from the run seed. Streams are derived per subsystem so
-    adding a new random consumer never reshuffles an existing experiment.
+    (bot jitter, spawn offsets, exploration rolls) pulls from an ``Rng`` derived from
+    the run seed. Streams are derived per subsystem, so adding a new random consumer
+    never reshuffles an existing experiment.
 
-    ``Rng.fork("policy")`` -> independent stream, deterministic given the parent seed.
-
-STATUS: STUB — interface agreed, bodies pending.
+    ``Rng(7, "bots").fork("rusher")`` is an independent stream, determined by the
+    (seed, stream-path) pair rather than by the parent's call order.
 """
 
 from __future__ import annotations
 
+import hashlib
+import random
 from typing import Sequence, TypeVar
 
 T = TypeVar("T")
 
 
-class Rng:
-    """Deterministic, forkable random source wrapping ``random.Random``.
+def _derive(seed: int, stream: str) -> int:
+    """Stable 64-bit seed from (seed, stream path). Never use hash(): it is salted."""
+    digest = hashlib.blake2b(f"{seed}:{stream}".encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest, "big")
 
-    TODO(build):
-        * store ``seed:int`` and ``stream:str``; instantiate ``random.Random(h)`` where
-          h = blake2b(f"{seed}:{stream}").digest() truncated to int.
-        * expose ``uniform, randint, choice, random, gauss, shuffle`` thin wrappers.
-        * ``fork(name)`` returns Rng(seed, f"{self.stream}/{name}").
-    """
+
+class Rng:
+    """Deterministic, forkable random source wrapping ``random.Random``."""
 
     def __init__(self, seed: int = 0, stream: str = "root") -> None:
-        self.seed = seed
+        self.seed = int(seed)
         self.stream = stream
+        self._r = random.Random(_derive(self.seed, stream))
 
     def fork(self, name: str) -> "Rng":
-        raise NotImplementedError("Rng.fork")
+        """Independent stream, deterministic given the parent's (seed, stream)."""
+        child = f"{self.stream}/{name}"
+        return Rng(self.seed, child)
+
+    # --- draws --------------------------------------------------------------
+    def random(self) -> float:
+        return self._r.random()
 
     def uniform(self, lo: float, hi: float) -> float:
-        raise NotImplementedError
+        return self._r.uniform(lo, hi)
 
     def randint(self, lo: int, hi: int) -> int:
-        raise NotImplementedError
+        return self._r.randint(lo, hi)
 
-    def random(self) -> float:
-        raise NotImplementedError
+    def gauss(self, mu: float = 0.0, sigma: float = 1.0) -> float:
+        return self._r.gauss(mu, sigma)
+
+    def chance(self, p: float) -> bool:
+        """True with probability ``p`` (clamped to 0..1)."""
+        return self._r.random() < max(0.0, min(1.0, p))
 
     def choice(self, seq: Sequence[T]) -> T:
-        raise NotImplementedError
+        return self._r.choice(seq)
 
-    def gauss(self, mu: float, sigma: float) -> float:
-        raise NotImplementedError
+    def shuffle(self, seq: list) -> None:
+        self._r.shuffle(seq)
+
+    def weighted(self, options: Sequence[T], weights: Sequence[float]) -> T:
+        """Pick one option with the given relative weights."""
+        total = sum(weights)
+        if total <= 0:
+            return self._r.choice(options)
+        roll = self._r.random() * total
+        acc = 0.0
+        for option, weight in zip(options, weights):
+            acc += weight
+            if roll <= acc:
+                return option
+        return options[-1]
+
+    # --- state (used by the replay harness) ---------------------------------
+    def get_state(self):
+        return self._r.getstate()
+
+    def set_state(self, state) -> None:
+        self._r.setstate(state)
+
+    def __repr__(self) -> str:
+        return f"Rng(seed={self.seed}, stream={self.stream!r})"

@@ -18,7 +18,7 @@
 
 meta:
   name: "CounterShift"
-  version: "0.1.0"
+  version: "0.2.0"
   feature_schema: "1.1.0"       # bumping this invalidates trained artifacts
   arena_seed_stream: "arena"
 
@@ -55,14 +55,16 @@ arena:
 # Player
 # -----------------------------------------------------------------------------
 player:
-  max_hp: 100
+  max_hp: 130                  # was 100: five hits from full is brutal while learning
   move_speed: 220               # px/s
   radius: 14
   attack:
-    range: 52
-    arc_deg: 90
-    damage: 12
-    cooldown: 0.35
+    range: 56                 # slightly longer than boss radius + player radius
+    arc_deg: 120              # was 90 — a 90 deg wedge made near-misses feel like whiffs
+    auto_face_deg: 60         # if the boss is within this cone of your aim, the swing
+                              # turns to face it. Aiming at the boss should never miss.
+    damage: 18                # first-pass balance: see note at the top of `boss`
+    cooldown: 0.30
     windup: 0.06
     active: 0.10
     recovery: 0.08
@@ -79,7 +81,14 @@ player:
 # -----------------------------------------------------------------------------
 boss:
   name: "THE ADAPTIVE"
-  max_hp: 600
+  # Balance note (FIRST PASS — hand-tuned by simulation only, not playtested):
+  #   opening numbers  : 600 hp, 12 dmg -> unwinnable (player needed ~78 s, died at 18)
+  #   after dmg/separation fix : a perfect scripted player wins at 460-600 hp
+  #   current 750 hp   : wins 0/6 in sim. Naive-but-perfect play needs ~55 s of
+  #                      uninterrupted uptime; a human is far less efficient, so this
+  #                      is very likely TOO HARD. A human playtest must set this.
+  # Bots (M4) will be the real tuning instrument.
+  max_hp: 750
   radius: 34
 
   chase:
@@ -116,11 +125,11 @@ boss:
     break_threshold: 45         # blocked damage that breaks the shield early
 
   slam:
-    windup: 0.85
+    windup: 0.95                # longest tell in the game, so it can stay punishing
     active: 0.18
     recovery: 0.60
     radius: 165
-    damage: 26
+    damage: 30                  # biggest tell, biggest hit — worth dodging
     cooldown: 4.0
     knockback: 260
 

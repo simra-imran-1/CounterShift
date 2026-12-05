@@ -95,6 +95,11 @@ A subsystem is done when:
 
 ## 7. Open decisions to settle in the first team meeting
 
+> **Run [`10_kickoff_agenda.md`](10_kickoff_agenda.md)** — a 75-minute agenda with a
+> recommendation for each decision, ownership, dates, and templates for the first three
+> issues. Record outcomes in [`decisions.md`](decisions.md); those two files are the
+> meeting's whole output.
+
 From `docs/02_game_design_spec.md §10`: dodge i-frames vs. reduction, boss neutral beats,
 feature numbers on screen, whether the classifier may say UNKNOWN, whether mid-telegraph
 switching is forbidden. Each is a 5-minute decision that unblocks a week of work — settle

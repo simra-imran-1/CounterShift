@@ -1,53 +1,35 @@
 """Juice: the difference between "shapes moving" and "combat".
 
 WHY THIS EXISTS
-    The proposal says "drawn with simple shapes", which is a constraint on *art
-    assets*, not on feedback. All of the feel below is achievable with primitives and a
-    few hundred lines, and it is what makes an adaptive boss legible.
+    The proposal says "drawn with simple shapes", which is a constraint on *art assets*,
+    not on feedback. All of the feel below is achievable with primitives.
 
-FX INVENTORY (each is small and independently toggleable for perf)
-    1. HITSTOP        45 ms world freeze on a confirmed hit. The single biggest feel win.
-                      Implemented as a dt multiplier in Fight.step, not a real sleep.
-    2. SCREEN SHAKE   tiny decaying offset per event; amplitude per event type.
-                      Must be capped (<=6 px) or it reads as a bug, and must be
-                      disable-able in options (accessibility + projector demo).
-    3. TELEGRAPH      the most important FX in the game. Boss commits to an attack ->
-                      arena-floor shape (arc / ring / lane) grows over the wind-up with
-                      an easing curve, plus a rising audio tone. Fully visible at least
-                      300 ms before damage. This is the contract with the player.
-    4. DODGE TRAIL    after-image ghosts decaying over ~180 ms. Communicates i-frames
-                      spatially and rewards the player visually for a correct read.
-    5. IMPACT BURST   N short line segments radiating from the hit point, 120 ms.
-                      Cheap, and it makes contact feel physical.
-    6. DAMAGE NUMBERS optional, small, floating up, dimmed. Off by default in eval,
-                      on for human play (they are a form of feedback/learning for the
-                      player, but they clutter the AI panel).
-    7. SHIELD STATE   boss silhouette gets a hard-edged shield arc + a brightness lift
-                      on contact; blocked hits spawn a white spark fan (not a red one).
-                      The player must be able to tell "that didn't work" instantly.
-    8. VULNERABLE     a pulsing outline + a soft ground glow while the boss is in a
-                      punish window. This is how the player learns to exploit openings —
-                      and it is what makes the counter-strategy *readable*.
-    9. MODE SWITCH    a discrete, 0.35 s pulse: floor vignette flashes in the new mode's
-                      colour + the HUD chip animates. Slightly theatrical on purpose so
-                      the adaptation is visible in a demo recording.
-   10. LOW-HP VIGNETTE red pulse at <25% HP, boss and player alike.
+FX INVENTORY
+    1. HITSTOP       ~45 ms world freeze on a confirmed hit. Biggest feel win per line.
+    2. SCREEN SHAKE  decaying offset per event, capped at 6 px (uncapped shake reads as
+                     a bug), disable-able.
+    3. TELEGRAPH     the arena-floor shape that grows over a wind-up. The most important
+                     FX in the game: it IS the contract with the player.
+    4. DODGE TRAIL   after-images decaying over ~180 ms.
+    5. IMPACT BURST  short radial segments, 120 ms.
+    6. VULNERABLE    pulsing outline while the boss is in a punish window.
+    7. FLOATERS      small damage numbers rising and fading.
 
-IMPLEMENTATION NOTES
-    * All FX are a flat list of short-lived objects with (t0, ttl, kind, params).
-      One pass to update, one to draw. No particles framework.
-    * FX never affect simulation state. If you ever need FX to change gameplay, that is
-      a design smell — put it in the mode, not the renderer.
-    * Draw order: floor -> telegraphs -> projectiles -> entities -> effects -> HUD.
-
-STATUS: STUB — inventory agreed, bodies pending.
+RULES
+    * FX never affect simulation state. Ever.
+    * Everything is a short-lived tuple-ish record; one update pass, one draw pass.
 """
 
 from __future__ import annotations
 
+import math
+import random
 from dataclasses import dataclass, field
 
+import pygame
+
 from countershift.core.types import Vec2
+from countershift.render.theme import PALETTE
 
 
 @dataclass
@@ -56,38 +38,132 @@ class Effect:
     t0: float
     ttl: float
     pos: Vec2 = (0.0, 0.0)
+    pos2: Vec2 = (0.0, 0.0)
     angle: float = 0.0
     radius: float = 0.0
     color: tuple[int, int, int] = (255, 255, 255)
+    text: str = ""
     params: dict = field(default_factory=dict)
+
+    @property
+    def age(self) -> float:
+        return 0.0
+
+    def progress(self, now: float) -> float:
+        if self.ttl <= 0:
+            return 1.0
+        return min(1.0, max(0.0, (now - self.t0) / self.ttl))
+
+    def expired(self, now: float) -> bool:
+        return now - self.t0 >= self.ttl
 
 
 class FxManager:
-    """Bounded list of short-lived visual effects.
+    """Bounded list of short-lived visual effects."""
 
-    TODO(build):
-        * ``spawn(kind, **kw)`` with hard cap (drop oldest / ignore when saturated)
-        * ``update(now)`` -> cull expired
-        * one draw method per kind; keep them tiny and data-driven
-        * ``hitstop_active(now) -> bool`` consulted by Fight.step
-        * ``shake_offset(now) -> Vec2`` consumed by the renderer's camera
-    """
-
-    def __init__(self, cap: int = 512) -> None:
+    def __init__(self, cap: int = 512, *, enabled: bool = True, shake_enabled: bool = True,
+                 hitstop_enabled: bool = True) -> None:
         self.cap = cap
+        self.enabled = enabled
+        self.shake_enabled = shake_enabled
+        self.hitstop_enabled = hitstop_enabled
         self.effects: list[Effect] = []
+        self._hitstop_until = -1.0
+        self._shake_amp = 0.0
+        self._shake_until = 0.0
+        self._rng = random.Random(1234)      # visual-only jitter; never simulation
 
-    def spawn(self, kind: str, **kw) -> Effect:  # noqa: ANN003
-        raise NotImplementedError
+    # --- spawning -----------------------------------------------------------
+    def spawn(self, kind: str, t: float, **kw) -> Effect | None:
+        if not self.enabled:
+            return None
+        if len(self.effects) >= self.cap:
+            self.effects.pop(0)              # drop oldest rather than unbounded growth
+        effect = Effect(kind=kind, t0=t, ttl=kw.pop("ttl", 0.2), **kw)
+        self.effects.append(effect)
+        return effect
 
+    def hitstop(self, t: float, duration: float = 0.045) -> None:
+        if self.hitstop_enabled:
+            self._hitstop_until = max(self._hitstop_until, t + duration)
+
+    def shake(self, t: float, duration: float, amplitude: float) -> None:
+        if not self.shake_enabled:
+            return
+        self._shake_amp = max(self._shake_amp, amplitude)
+        self._shake_until = max(self._shake_until, t + duration)
+
+    def burst(self, t: float, pos: Vec2, color=PALETTE.telegraph, count: int = 8) -> None:
+        self.spawn("burst", t, ttl=0.12, pos=pos, color=color, params={"count": count})
+
+    def floater(self, t: float, pos: Vec2, text: str, color=PALETTE.text) -> None:
+        self.spawn("floater", t, ttl=0.65, pos=pos, text=text, color=color)
+
+    def trail(self, t: float, pos: Vec2, color=PALETTE.player_dash) -> None:
+        self.spawn("trail", t, ttl=0.18, pos=pos, color=color)
+
+    # --- per-frame state ----------------------------------------------------
     def update(self, now: float) -> None:
-        raise NotImplementedError
-
-    def clear(self) -> None:
-        raise NotImplementedError
+        self.effects = [e for e in self.effects if not e.expired(now)]
+        if now > self._shake_until:
+            self._shake_amp = 0.0
 
     def hitstop_active(self, now: float) -> bool:
-        raise NotImplementedError
+        return now < self._hitstop_until
 
     def shake_offset(self, now: float) -> Vec2:
-        raise NotImplementedError
+        if self._shake_amp <= 0.0 or now > self._shake_until:
+            return (0.0, 0.0)
+        remaining = max(0.0, (self._shake_until - now)) / 0.3
+        amp = min(6.0, self._shake_amp) * min(1.0, remaining)
+        return (self._rng.uniform(-amp, amp), self._rng.uniform(-amp, amp))
+
+    def clear(self) -> None:
+        self.effects.clear()
+        self._shake_amp = 0.0
+
+    # --- drawing ------------------------------------------------------------
+    def draw(self, surface: pygame.Surface, now: float) -> None:
+        for e in self.effects:
+            p = e.progress(now)
+            if e.kind == "burst":
+                self._draw_burst(surface, e, p)
+            elif e.kind == "trail":
+                self._draw_trail(surface, e, p)
+            elif e.kind == "floater":
+                self._draw_floater(surface, e, p)
+
+    @staticmethod
+    def _draw_burst(surface: pygame.Surface, e: Effect, p: float) -> None:
+        count = int(e.params.get("count", 8))
+        length = 6 + 20 * p
+        alpha = int(255 * (1.0 - p))
+        if alpha <= 3:
+            return
+        for i in range(count):
+            angle = (math.tau / count) * i
+            x0 = e.pos[0] + math.cos(angle) * (4 + length * 0.4)
+            y0 = e.pos[1] + math.sin(angle) * (4 + length * 0.4)
+            x1 = e.pos[0] + math.cos(angle) * (6 + length)
+            y1 = e.pos[1] + math.sin(angle) * (6 + length)
+            pygame.draw.line(surface, e.color, (x0, y0), (x1, y1), 2)
+
+    @staticmethod
+    def _draw_trail(surface: pygame.Surface, e: Effect, p: float) -> None:
+        radius = 13 * (1.0 - 0.45 * p)
+        alpha = 110 * (1.0 - p)
+        if alpha <= 4:
+            return
+        ghost = pygame.Surface((int(radius * 2 + 4), int(radius * 2 + 4)), pygame.SRCALPHA)
+        pygame.draw.circle(ghost, (*e.color, int(alpha)),
+                           (ghost.get_width() // 2, ghost.get_height() // 2), int(radius))
+        surface.blit(ghost, (e.pos[0] - ghost.get_width() / 2, e.pos[1] - ghost.get_height() / 2))
+
+    @staticmethod
+    def _draw_floater(surface: pygame.Surface, e: Effect, p: float) -> None:
+        if not e.text:
+            return
+        font = pygame.font.Font(None, 18)
+        surf = font.render(e.text, True, e.color)
+        surf.set_alpha(int(255 * (1.0 - p)))
+        surface.blit(surf, (e.pos[0] - surf.get_width() / 2, e.pos[1] - 24 - 22 * p))

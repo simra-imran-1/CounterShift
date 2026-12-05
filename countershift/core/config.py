@@ -12,20 +12,31 @@ DESIGN
     ``Config`` is a thin wrapper over nested dicts with dot-access (``cfg.get("boss.max_hp")``),
     safe defaults, and deep-merge so ``configs/base.yaml`` + ``configs/exp_*.yaml`` compose.
 
-IMPLEMENTATION NOTES (left for the build phase)
-    * Load YAML with ``yaml.safe_load``; validate against a schema (pydantic v2 or
-      a hand-written validator) and fail loudly on unknown keys.
-    * ``cfg_hash()`` = blake2b of a canonical JSON dump -> recorded in every run manifest.
-    * Keep all values in *seconds / pixels / per-second units*, never per-frame.
-
-STATUS: STUB — interface agreed, bodies pending.
+    Values keep their *units* as written in the YAML: seconds, pixels, hp, degrees.
+    Nothing here converts them — that happens at the geometry boundary.
 """
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
+
+import yaml
+
+
+def _deep_merge(base: dict, overlay: dict) -> dict:
+    """Merge ``overlay`` into ``base`` (returns a new dict). Overlay wins."""
+    out = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
 
 
 class Config(Mapping[str, Any]):
@@ -38,59 +49,98 @@ class Config(Mapping[str, Any]):
     # --- construction -------------------------------------------------------
     @classmethod
     def load(cls, path: str | Path) -> "Config":
-        """Load a YAML file into a Config.
-
-        TODO(build): read YAML, coerce, set ``source=str(path)``.
-        """
-        raise NotImplementedError("Config.load")
+        """Load a YAML file into a Config."""
+        p = Path(path)
+        if not p.exists():
+            raise FileNotFoundError(f"config not found: {p}")
+        with p.open("r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        if not isinstance(data, dict):
+            raise ValueError(f"{p} must contain a YAML mapping at the top level")
+        return cls(data, source=str(p))
 
     @classmethod
     def load_merged(cls, *paths: str | Path) -> "Config":
         """Deep-merge several YAML files left-to-right (base + experiment overlay)."""
-        raise NotImplementedError("Config.load_merged")
+        if not paths:
+            raise ValueError("load_merged needs at least one path")
+        merged: dict[str, Any] = {}
+        sources: list[str] = []
+        for path in paths:
+            p = Path(path)
+            with p.open("r", encoding="utf-8") as fh:
+                data = yaml.safe_load(fh) or {}
+            if not isinstance(data, dict):
+                raise ValueError(f"{p} must contain a YAML mapping at the top level")
+            merged = _deep_merge(merged, data)
+            sources.append(str(p))
+        return cls(merged, source=" + ".join(sources))
 
     # --- access -------------------------------------------------------------
     def get(self, dotted: str, default: Any = None) -> Any:  # type: ignore[override]
-        """Return the value at ``a.b.c`` or ``default``.
-
-        TODO(build): split on '.', walk dicts, return default when missing.
-        """
-        raise NotImplementedError("Config.get")
+        """Return the value at ``a.b.c`` or ``default`` when the path is absent."""
+        node: Any = self._data
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
 
     def require(self, dotted: str) -> Any:
-        """Like ``get`` but raise ``KeyError`` (with the full path) when missing."""
-        raise NotImplementedError("Config.require")
+        """Like ``get`` but raise ``KeyError`` (naming the full path) when missing."""
+        sentinel = object()
+        value = self.get(dotted, sentinel)
+        if value is sentinel:
+            raise KeyError(f"missing config value: {dotted!r} (source: {self.source})")
+        return value
 
     def section(self, dotted: str) -> "Config":
         """Return a sub-tree as its own Config (for handing to a subsystem)."""
-        raise NotImplementedError("Config.section")
+        value = self.require(dotted)
+        if not isinstance(value, dict):
+            raise TypeError(f"{dotted!r} is a {type(value).__name__}, not a section")
+        return Config(value, source=f"{self.source}:{dotted}")
 
     def with_overrides(self, overrides: Mapping[str, Any]) -> "Config":
         """Return a copy with ``{"boss.max_hp": 500}`` style overrides applied."""
-        raise NotImplementedError("Config.with_overrides")
+        data = copy.deepcopy(self._data)
+        for dotted, value in overrides.items():
+            node = data
+            parts = dotted.split(".")
+            for part in parts[:-1]:
+                node = node.setdefault(part, {})
+            node[parts[-1]] = value
+        return Config(data, source=f"{self.source}+overrides")
 
     # --- reproducibility ----------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
-        raise NotImplementedError("Config.to_dict")
+        return copy.deepcopy(self._data)
 
     def cfg_hash(self) -> str:
         """Stable hash of the resolved config — printed in every run manifest."""
-        raise NotImplementedError("Config.cfg_hash")
+        blob = json.dumps(self._data, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.blake2b(blob.encode("utf-8"), digest_size=16).hexdigest()
 
     # --- Mapping protocol ---------------------------------------------------
     def __getitem__(self, key: str) -> Any:
-        raise NotImplementedError
+        return self._data[key]
 
     def __iter__(self) -> Iterator[str]:
-        raise NotImplementedError
+        return iter(self._data)
 
     def __len__(self) -> int:
-        raise NotImplementedError
+        return len(self._data)
 
     def __repr__(self) -> str:
         return f"Config(source={self.source!r}, keys={sorted(self._data)})"
 
 
+def repo_root() -> Path:
+    """Repository root, derived from this file's location."""
+    return Path(__file__).resolve().parents[2]
+
+
 def load_config(name: str = "base") -> Config:
     """Convenience: load ``configs/<name>.yaml`` relative to the repo root."""
-    raise NotImplementedError("load_config")
+    filename = name if name.endswith((".yaml", ".yml")) else f"{name}.yaml"
+    return Config.load(repo_root() / "configs" / filename)

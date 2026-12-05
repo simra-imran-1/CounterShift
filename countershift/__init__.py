@@ -24,5 +24,5 @@ Golden rules
     5. Every number the HUD shows is a number the code uses.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["__version__"]

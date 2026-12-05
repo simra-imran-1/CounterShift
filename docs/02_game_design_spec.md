@@ -123,6 +123,9 @@ of the fight within 120 px of the boss).
 
 ## 10. Open questions for the team discussion
 
+> These five are D1–D5 in [`decisions.md`](decisions.md), with options, costs and a
+> recommendation each. Settle them in [`10_kickoff_agenda.md`](10_kickoff_agenda.md) Block 1.
+
 1. **Dodge i-frames vs. dodge distance** — full invulnerability during the dash, or
    damage reduction? Full i-frames are more readable; reduction is easier to balance.
 2. **Should the boss ever fully idle?** A short neutral REPOSITION beat makes adaptation

@@ -14,18 +14,7 @@ DESIGN DIRECTION (v1: "readable arcade")
           BOSS    = magenta/amber   (hot, threat)
       Style indicators use a third, desaturated set so they never compete with threats.
     * Boss mode is encoded TWICE — colour + silhouette — because colour alone fails for
-      colour-blind players and on a projector. Silhouette is part of the design.
-    * Everything is drawn from primitives (circle, arc, polygon, line). No sprite work.
-      This is a scheduling decision as much as an aesthetic one.
-
-MODE COLOUR MAP (used on the boss outline, the HUD chip, and the arena floor vignette)
-    CHASE        amber-orange  fast pulse
-    RANGED       violet        thin, sharp
-    SHIELD       steel blue    heavy, static
-    SLAM         red           slow, deep
-    REPOSITION   grey          dim
-
-STATUS: STUB — values agreed, constants pending final tuning.
+      colour-blind players and on a projector.
 """
 
 from __future__ import annotations
@@ -39,14 +28,13 @@ Color = tuple[int, int, int]
 
 @dataclass(frozen=True)
 class Palette:
-    """All colours in one place. RGB, 0-255, no alpha (use separate alpha layers)."""
+    """All colours in one place. RGB, 0-255."""
 
     # arena
     bg: Color = (14, 16, 22)
     floor: Color = (22, 25, 34)
     floor_grid: Color = (31, 35, 47)
     arena_edge: Color = (56, 62, 80)
-    vignette: Color = (6, 7, 10)
 
     # player
     player: Color = (86, 227, 214)
@@ -75,6 +63,8 @@ class Palette:
     style_hit_and_run: Color = (190, 140, 255)
     style_unknown: Color = (110, 118, 130)
 
+
+PALETTE = Palette()
 
 MODE_COLORS: dict[BossMode, Color] = {
     BossMode.CHASE: (240, 140, 60),
@@ -108,22 +98,25 @@ class Metrics:
     font_title: int = 22
 
 
+METRICS = Metrics()
+
+
 @dataclass(frozen=True)
 class Timing:
     """Feel constants (seconds). These are the numbers that make it FEEL good."""
 
-    # hit feedback
-    hitstop: float = 0.045              # freeze the world ~45 ms on a clean hit
+    hitstop: float = 0.045
     screen_shake_hit: float = 0.10
     screen_shake_slam: float = 0.28
+    shake_max_px: float = 6.0
     flash_duration: float = 0.08
-    # telegraph
     telegraph_blink_hz: float = 3.0
-    telegraph_min_duration: float = 0.30   # below this a telegraph is unreadable
-    # pacing
-    fight_intro: float = 1.1            # boss "wakes up" — reads as intentional
-    death_slowmo: float = 0.7
-    # hud animation
+    telegraph_min_duration: float = 0.30
+    fight_intro: float = 1.10
+    death_slowmo: float = 0.70
     chip_fade: float = 0.25
-    style_switch_flash: float = 0.4
+    style_switch_flash: float = 0.40
     mode_switch_pulse: float = 0.35
+
+
+TIMING = Timing()

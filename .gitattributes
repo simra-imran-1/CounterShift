@@ -13,3 +13,6 @@
 *.yml text eol=lf
 *.md text eol=lf
 *.py text eol=lf
+
+# keep Windows launchers CRLF so they double-click correctly
+*.bat text eol=crlf

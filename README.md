@@ -11,9 +11,26 @@ are on screen, so the adaptation is visible rather than implied.
 > **CS-272 Artificial Intelligence** · Department of Computing · Dr. Mehwish Awan
 > Simra Imran (546831) · Muhammad Hamza Hashim (571509) · Muhammad Shehryar Azhar (570992)
 
-**Status: `v0.1.0` — skeleton.** Structure, contracts, configs and documentation are in
-place. Implementation proceeds milestone by milestone (see [`docs/08_roadmap.md`](docs/08_roadmap.md)).
-Every module currently signals `NotImplementedError` from its public path; nothing is hidden.
+**Status: `v0.2.0` — the fight is playable.** `core`, `entities`, `combat` and `render` are
+implemented and tested (67 tests). The AI half — telemetry, the style classifier, and the
+adaptation policies — is still scaffolded, so the HUD honestly reports "observing…".
+See [`docs/08_roadmap.md`](docs/08_roadmap.md) for what lands next.
+
+Installing to *play* is small — `pip install -e ".[play]"` pulls pygame and PyYAML, nothing
+else. The ML stack (numpy, pandas, scikit-learn, matplotlib) is the `ml` extra and is only
+needed from M3 onward.
+
+```bash
+pip install -e ".[play]"
+python scripts/run_game.py              # fight it: WASD, mouse aim, click, space to dodge
+python scripts/run_game.py --bot-demo   # boss cycles its four modes so you can see them
+python scripts/play_headless.py         # same fight, in the terminal, no window
+```
+
+![SLAM telegraph mid wind-up](docs/screens/slam.png)
+
+*The SLAM wind-up at ~55%: the ring grows in step with the wind-up, and the boss is
+vulnerable through the long recovery. More frames in [`docs/screens/`](docs/screens/).*
 
 ---
 
@@ -33,6 +50,17 @@ Every module currently signals `NotImplementedError` from its public path; nothi
                               (rules / k-means / Naive Bayes)
                               (rule table / bandit / Q-learning)
 ```
+
+## Controls
+
+| Action | Binding |
+|---|---|
+| Move | `WASD` |
+| Aim | mouse |
+| Attack | left click |
+| Dodge (0.18 s invulnerable, 1.2 s cooldown) | `Space` |
+| Pause · Restart · Quit | `P` · `R` · `Esc` |
+| Debug panel · toggle mode-cycle · force mode | `F1` · `F2` · `1`–`4` |
 
 ## Boss modes and what beats them
 
@@ -76,6 +104,9 @@ scripts/        run_game · run_eval · make_corpus · train_classifier · learn
 | [`docs/06_architecture.md`](docs/06_architecture.md) | layering rules, data flow, determinism, testing | all |
 | [`docs/07_data_and_logging.md`](docs/07_data_and_logging.md) | every on-disk schema | analysis code |
 | [`docs/08_roadmap.md`](docs/08_roadmap.md) | milestones, 3-person split, cut list, risks | all |
+| [`docs/10_kickoff_agenda.md`](docs/10_kickoff_agenda.md) | the 75-minute kickoff: 5 decisions, owners, dates | all — **run this first** |
+| [`docs/decisions.md`](docs/decisions.md) | every decision with its reasoning and owner | all — append, never delete |
+| [`docs/issues/`](docs/issues/README.md) | M1–M3 issue bodies ready to paste | whoever sets up the board |
 | [`docs/09_project_proposal.md`](docs/09_project_proposal.md) | the original proposal + how the repo maps to it | submission |
 
 ## Design decisions worth knowing before you read code
@@ -96,13 +127,15 @@ scripts/        run_game · run_eval · make_corpus · train_classifier · learn
    RL (not self-play), and 20 seeds is ±10 points on win rate. All of this is written down
    in `docs/04` §7 rather than discovered later.
 
-## Quick start (once implemented)
+## Quick start
 
 ```bash
 python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
+pip install -e ".[play]"                        # pygame + PyYAML only
 python -m countershift play                    # fight it yourself
+python scripts/play_headless.py                # watch a fight in the terminal
 python -m countershift watch --bot rusher      # bot plays, AI panel visible
 python -m countershift train --fights 400      # build corpus, fit classifier
 python -m countershift eval --seeds 20         # 840-fight sweep + figures

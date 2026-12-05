@@ -89,13 +89,27 @@ def main(argv: list[str] | None = None) -> int:
 
 # --- handlers (one liners once the subsystems exist) ------------------------ #
 def _cmd_play(args) -> int:
-    """TODO(build): App(cfg, player_kind="human", policy=args.policy).run()"""
-    raise NotImplementedError("countershift play")
+    """Launch the window. Implemented at M2."""
+    from countershift.core.config import load_config
+    from countershift.render.app import App
+
+    cfg = load_config(args.config)
+    app = App(cfg, debug_policy=args.policy == "debug", seed=args.seed)
+    result = app.run()
+    if result is not None:
+        print(f"\n  {result.outcome.value} after {result.duration:.1f}s\n")
+    return 0
 
 
 def _cmd_watch(args) -> int:
-    """TODO(build): App with a BotController on the player slot + debug HUD on."""
-    raise NotImplementedError("countershift watch")
+    """Bot plays, you watch. Bots land at M4; until then this is the debug cycle."""
+    from countershift.core.config import load_config
+    from countershift.render.app import App
+
+    cfg = load_config(args.config)
+    app = App(cfg, debug_policy=True, seed=args.seed)
+    app.run()
+    return 0
 
 
 def _cmd_train(args) -> int:

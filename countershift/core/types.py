@@ -107,6 +107,7 @@ class BossSnapshot:
     mode_elapsed: float
     telegraph_active: bool
     telegraph_remaining: float
+    telegraph_fraction: float  # 0 at the start of a wind-up, 1 when it fires
     is_vulnerable: bool       # true during shield drop / post-slam recovery
 
 

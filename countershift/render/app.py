@@ -1,55 +1,277 @@
 """Pygame window, main loop, and the thin pygame boundary.
 
 WHY THIS EXISTS
-    Exactly one module imports pygame. Everything else is pure simulation. That rule is
-    what lets headless evaluation run without a display and lets us unit-test gameplay
-    on a CI box with no graphics. If you find yourself importing pygame elsewhere,
-    you are about to break the split.
+    Exactly one module creates the window. Everything else is pure simulation. That rule
+    is what lets headless evaluation run without a display and lets us unit-test gameplay
+    on a machine with no graphics.
 
 RESPONSIBILITIES
-    * create/scale the window (fixed logical 960x600, letterbox to the real window),
-    * map mouse -> arena coordinates through that letterbox,
-    * own the main loop: fixed timestep accumulator -> Fight.step -> render,
-    * handle pause (P), debug toggle (F1), restart (R), quit (Esc),
-    * never contain game logic.
+    * create/scale the window (fixed logical 960x600, letterboxed to the real window)
+    * map mouse -> arena coordinates through that letterbox
+    * own the main loop: fixed-timestep accumulator -> Fight.step -> render
+    * pause (P), debug toggle (F1), restart (R), quit (Esc), remember my policy choice
+    * never contain game logic
 
 FIXED TIMESTEP
-    Render at vsync (or 60), simulate at exactly 1/60 s with an accumulator, max 5
-    catch-up steps per frame. This is what makes the game deterministic enough for
-    replay and keeps the sim identical to headless.
+    Render at vsync, simulate at exactly 1/60 s with an accumulator, max 5 catch-up steps
+    per frame. That is what makes the game deterministic enough for replay and keeps the
+    simulation identical to headless.
 
-STATUS: STUB — interface agreed, bodies pending.
+TWO THINGS THIS APP DOES THAT ARE NOT OBVIOUS
+    1. It hooks ``fight.on_step`` to convert combat events into *visual* effects (hitstop,
+       shake, bursts). The simulation does not know FX exist.
+    2. It fakes the boss's brain for now: until M6 lands, a small debug policy cycles the
+       four modes on a timer so every mode is visible while playtesting. It is clearly
+       labelled and never disguised as AI.
 """
 
 from __future__ import annotations
 
-from countershift.core.types import WorldSnapshot
+import pygame
+
+from countershift.core.config import Config
+from countershift.core.events import Event, EventBus, EventKind
+from countershift.core.types import BossMode, Outcome
+from countershift.entities.intent import Intent
+from countershift.play.fight import Fight
+from countershift.render.arena_view import ArenaView
+from countershift.render.fx import FxManager
+from countershift.render.hud import Hud, HudConfig
+from countershift.render.input import KeyboardSource
+from countershift.render.theme import METRICS, PALETTE, TIMING
 
 
 class App:
-    """Pygame application shell.
+    """Pygame application shell."""
 
-    TODO(build):
-        * ``__init__(cfg, player_kind="human", policy="rule_based")``
-        * ``run()`` -> main loop; returns FightResult
-        * ``_render(snap)`` -> ArenaView + Hud + end screen
-        * ``_handle_events()`` -> keyboard/mouse + window events
-        * ``_pause_menu()`` -> policy switcher (nice for live demos: flip adaptive
-          on/off mid-fight and *show* the difference) — cheap and very convincing
-        * ``--record`` flag -> attach ReplayRecorder
-    """
-
-    def __init__(self, cfg=None, player_kind: str = "human",  # noqa: ANN001
-                 policy: str = "rule_based") -> None:
+    def __init__(self, cfg: Config, *, player_kind: str = "human",
+                 debug_policy: bool = False, seed: int = 0,
+                 record: bool = False) -> None:
+        self.cfg = cfg
+        self.debug_policy = debug_policy
+        self.seed = seed
+        self.record = record
         self.player_kind = player_kind
-        self.policy = policy
 
-    def run(self):  # noqa: ANN201
-        raise NotImplementedError("App.run")
+        pygame.init()
+        pygame.display.set_caption("CounterShift")
+        if not pygame.font.get_init():
+            pygame.font.init()
 
-    def _render(self, snap: WorldSnapshot) -> None:
-        raise NotImplementedError
+        self.logical = pygame.Surface((METRICS.logical_w, METRICS.logical_h))
+        self.screen = pygame.display.set_mode((METRICS.logical_w, METRICS.logical_h),
+                                              pygame.RESIZABLE)
+        self.window = pygame.display.get_surface().get_size()
+        self.render_clock = pygame.time.Clock()
 
+        self.bus = EventBus(max_log=10_000)
+        self.fx = FxManager(
+            enabled=self.cfg.get("display.screen_shake", True) or True,
+            shake_enabled=bool(self.cfg.get("display.screen_shake", True)),
+            hitstop_enabled=bool(self.cfg.get("display.hitstop", True)),
+        )
+        self.hud = Hud((METRICS.logical_w, METRICS.logical_h), HudConfig(
+            show_ai_panel=True,
+            show_fps=bool(self.cfg.get("display.show_fps", False)),
+        ))
+        self._wire_events()
+
+        self.fight = self._new_fight()
+        self.arena_view = self._make_view()
+        self.keyboard = KeyboardSource()
+        self.paused = False
+        self.running = True
+        self.result = None
+        self._debug_mode_idx = 0
+        self._debug_mode_timer = 0.0
+
+    # --- setup --------------------------------------------------------------
+    def _new_fight(self) -> Fight:
+        fight = Fight(self.cfg, seed=self.seed, bus=self.bus,
+                      player_kind=self.player_kind,
+                      policy="debug_cycle" if self.debug_policy else "manual")
+        fight.on_step = self._on_step          # FX hook (simulation stays unaware)
+        return fight
+
+    def _make_view(self) -> ArenaView:
+        w, h = self.screen.get_size()
+        scale = min(w / self.fight.arena.width, h / self.fight.arena.height)
+        offset = ((w - self.fight.arena.width * scale) / 2,
+                  (h - self.fight.arena.height * scale) / 2)
+        return ArenaView(self.fight.arena, scale=scale, offset=offset)
+
+    def _wire_events(self) -> None:
+        def on_hit(ev: Event) -> None:
+            t = ev.t
+            amount = float(ev.data.get("amount", 0))
+            self.fx.hitstop(t, TIMING.hitstop)
+            self.fx.shake(t, TIMING.screen_shake_hit, 3.0)
+            if ev.kind == EventKind.PLAYER_ATTACK_HIT:
+                self.fx.burst(t, self.fight.boss.pos, PALETTE.telegraph, count=10)
+            elif ev.kind == EventKind.PLAYER_DAMAGED:
+                self.fx.burst(t, self.fight.player.pos, PALETTE.danger, count=8)
+                self.fx.shake(t, TIMING.screen_shake_hit, 4.0)
+            if bool(self.cfg.get("display.damage_numbers", True)) and amount >= 1:
+                target = (self.fight.boss.pos if ev.kind == EventKind.PLAYER_ATTACK_HIT
+                          else self.fight.player.pos)
+                self.fx.floater(t, target, f"{amount:.0f}")
+
+        def on_slam(ev: Event) -> None:
+            self.fx.shake(ev.t, TIMING.screen_shake_slam, TIMING.shake_max_px)
+            self.fx.burst(ev.t, self.fight.boss.pos, PALETTE.danger, count=18)
+
+        def on_mode(ev: Event) -> None:
+            self.fx.spawn("burst", ev.t, ttl=0.3, pos=self.fight.boss.pos,
+                          color=(200, 200, 220), params={"count": 12})
+
+        self.bus.subscribe(EventKind.PLAYER_ATTACK_HIT, on_hit)
+        self.bus.subscribe(EventKind.PLAYER_DAMAGED, on_hit)
+        self.bus.subscribe(EventKind.SHIELD_BLOCK, on_hit)
+        self.bus.subscribe(EventKind.MODE_SWITCH, on_mode)
+        self.bus.subscribe(None, lambda ev: on_slam(ev) if ev.data.get("source") == "slam"
+                           else None)
+
+    # --- FX hook ------------------------------------------------------------
+    def _on_step(self, snap, dt: float) -> None:
+        """Called by Fight after the world advanced. Visual-only reactions."""
+        if snap.player.is_dodging:
+            self.fx.trail(snap.t, snap.player.pos)
+
+    # --- debug policy (placeholder until M6) --------------------------------
+    def _debug_brain(self, dt: float) -> None:
+        if not self.debug_policy or self.fight.is_over:
+            return
+        self._debug_mode_timer += dt
+        if self._debug_mode_timer < 3.0:
+            return
+        self._debug_mode_timer = 0.0
+        self._debug_mode_idx = (self._debug_mode_idx + 1) % 4
+        target = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM][
+            self._debug_mode_idx]
+        self.fight.request_mode(target, reason="debug cycle (no AI yet)")
+
+    # --- input --------------------------------------------------------------
     def _handle_events(self) -> bool:
-        """Returns False to quit."""
-        raise NotImplementedError
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT:
+                return False
+            if ev.type == pygame.KEYDOWN:
+                if ev.key in (pygame.K_ESCAPE, pygame.K_q):
+                    return False
+                if ev.key == pygame.K_p:
+                    self.paused = not self.paused
+                elif ev.key == pygame.K_r:
+                    self._restart()
+                elif ev.key == pygame.K_F1:
+                    self.hud.cfg.show_debug = not self.hud.cfg.show_debug
+                elif ev.key == pygame.K_F2:
+                    self.debug_policy = not self.debug_policy
+                    self.fight.policy = ("debug_cycle" if self.debug_policy else "manual")
+                elif ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4) \
+                        and self.debug_policy:
+                    mode = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD,
+                            BossMode.SLAM][ev.key - pygame.K_1]
+                    self.fight.request_mode(mode, reason="manual override")
+            if ev.type == pygame.VIDEORESIZE:
+                self.arena_view = self._make_view()
+        return True
+
+    def _aim_from_mouse(self) -> None:
+        mx, my = pygame.mouse.get_pos()
+        view = self.arena_view
+        ax = (mx - view.offset[0]) / max(view.scale, 1e-6)
+        ay = (my - view.offset[1]) / max(view.scale, 1e-6)
+        px, py = self.fight.player.pos
+        self.keyboard.set_aim((ax - px, ay - py))
+
+    def _restart(self) -> None:
+        self.seed += 1
+        self.bus.reset()
+        self.fx.clear()
+        self.fight = self._new_fight()
+        self.arena_view = self._make_view()
+        self.result = None
+        self.paused = False
+
+    # --- main loop ----------------------------------------------------------
+    def run(self) -> "object | None":
+        accumulator = 0.0
+        fixed_dt = self.fight.clock.dt
+
+        while self.running:
+            dt = self.render_clock.tick(60) / 1000.0
+            self.running = self._handle_events()
+            if not self.running:
+                break
+
+            if not self.paused and self.result is None:
+                self._aim_from_mouse()
+                accumulator += dt
+                steps = 0
+                while accumulator >= fixed_dt and steps < 5:
+                    intent = self.keyboard.poll(fixed_dt, self.fight.snapshot())
+                    self._debug_brain(fixed_dt)
+                    alive = self.fight.step(intent)
+                    accumulator -= fixed_dt
+                    steps += 1
+                    if not alive or self.fight.is_over:
+                        self.result = self.fight.result()
+                        break
+                self.fx.update(self.fight.clock.now)
+
+            self._render()
+            self.render_clock.tick(60)
+
+        pygame.quit()
+        return self.result
+
+    def _render(self) -> None:
+        now = self.fight.clock.now
+        shake = self.fx.shake_offset(now)
+        snap = self.fight.snapshot()
+
+        self.logical.fill(PALETTE.bg)
+
+        # camera shake: draw the world onto a copy and offset the blit
+        world = pygame.Surface(self.screen.get_size())
+        world.fill(PALETTE.bg)
+        view = self.arena_view
+        saved = view.offset
+        view.offset = (saved[0] + shake[0], saved[1] + shake[1])
+        view.draw(world, snap, self.fx,
+                  boss_stats=self.fight.boss.stats,
+                  player_stats=self.fight.player.stats)
+        view.offset = saved
+
+        scaled = pygame.transform.smoothscale(world, (METRICS.logical_w, METRICS.logical_h))
+        self.logical.blit(scaled, (0, 0))
+
+        # HUD draws in logical space, unshaken — the interface must never wobble
+        self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": 0.0})
+
+        if self.result is not None:
+            self.hud.draw_end(self.logical, self.result,
+                              "R restart   ·   Esc quit")
+        elif self.paused:
+            font = pygame.font.Font(None, 40)
+            surf = font.render("PAUSED", True, PALETTE.text)
+            self.logical.blit(surf, surf.get_rect(center=(METRICS.logical_w // 2, 200)))
+
+        if self.debug_policy:
+            font = pygame.font.Font(None, 18)
+            tag = font.render("DEBUG MODE CYCLE (no AI yet) — F2 off, 1-4 force mode",
+                              True, (255, 186, 80))
+            self.logical.blit(tag, (28, METRICS.logical_h - 92))
+
+        if self.screen.get_size() != (METRICS.logical_w, METRICS.logical_h):
+            scaled = pygame.transform.smoothscale(
+                self.logical, self.screen.get_size())
+            self.screen.blit(scaled, (0, 0))
+        else:
+            self.screen.blit(self.logical, (0, 0))
+        pygame.display.flip()
+
+    def _style(self):
+        """Placeholder until M3/M5: the game is honestly 'observing' right now."""
+        from countershift.core.types import PlayerStyle
+        return PlayerStyle.UNKNOWN
