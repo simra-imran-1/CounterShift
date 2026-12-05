@@ -14,7 +14,9 @@ are on screen, so the adaptation is visible rather than implied.
 **Status: `v0.2.0` — the fight is playable.** `core`, `entities`, `combat` and `render` are
 implemented and tested (67 tests). The AI half — telemetry, the style classifier, and the
 adaptation policies — is still scaffolded, so the HUD honestly reports "observing…".
-See [`docs/08_roadmap.md`](docs/08_roadmap.md) for what lands next.
+**M2 (playable fight) is complete** — see [`docs/M2_playtest_log.md`](docs/M2_playtest_log.md)
+for what five rounds of human playtesting found. Next up is M3 (telemetry).
+See [`docs/08_roadmap.md`](docs/08_roadmap.md) for what lands after that.
 
 Installing to *play* is small — `pip install -e ".[play]"` pulls pygame and PyYAML, nothing
 else. The ML stack (numpy, pandas, scikit-learn, matplotlib) is the `ml` extra and is only

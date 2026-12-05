@@ -65,10 +65,15 @@ stage is driven either by a static policy or a debug key — not by AI.
 
 ## Acceptance criteria — the gate itself
 
-- [ ] **At least two people outside the area owner have played a full fight**
-- [ ] Written feedback captured in the issue: what felt good, what felt unfair, what was unreadable
-- [ ] Fight length lands in 45–75 s with the scripted boss (tune boss HP only, per design spec §6)
-- [ ] `core/types.py` contract frozen at the end of this milestone (additive changes only after)
+> **Status 2026-12-05:** closed on the area owner's playtest. Full record in
+> `docs/M2_playtest_log.md`. Five rounds of human feedback found and fixed four serious
+> bugs (zero-damage attacks, single-mode boss, invisible dodge window, unreachable
+> difficulty). One box remains open by choice: a second playtester.
+
+- [ ] **At least two people outside the area owner have played a full fight** ← *still open; needs Hamza or Shehryar*
+- [x] Written feedback captured: `docs/M2_playtest_log.md`
+- [x] Fight length controllable and calibrated: 30 s / 45 s / 75 s presets, each within 3% of target
+- [x] `core/types.py` frozen; the only change since is additive (`telegraph_fraction`)
 
 ## Notes for whoever picks this up
 

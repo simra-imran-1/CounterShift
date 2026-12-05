@@ -1,13 +1,17 @@
 @echo off
-setlocal
+setlocal enabledelayedexpansion
 title CounterShift - finish update and push
 
 REM ===========================================================================
 REM  Put this file INSIDE the CounterShift folder and double-click it.
-REM  It updates the files, checks them, then commits and pushes. Nothing else.
+REM  It replaces the files, VERIFIES they are really new, then commits and pushes.
+REM
+REM  Run as:  FINISH_UPDATE.bat          normal
+REM           FINISH_UPDATE.bat force    also overwrite files that refuse to update
 REM ===========================================================================
 
 cd /d "%~dp0"
+set "FORCE=%~1"
 
 echo.
 echo ============================================================
@@ -18,58 +22,52 @@ echo.
 
 if not exist "pyproject.toml" (
     echo  ERROR: pyproject.toml not found here.
-    echo.
-    echo  You are in the wrong folder. This file must sit inside the
-    echo  CounterShift folder, next to pyproject.toml and configs\.
-    echo.
-    echo  Move FINISH_UPDATE.bat into:
-    echo      D:\BSCS-SEMESTER-03\AI\project\CounterShift\
-    echo  and double-click it again.
-    echo.
+    echo  This file must sit inside the CounterShift folder, next to pyproject.toml.
+    echo  Move it to:  D:\BSCS-SEMESTER-03\AI\project\CounterShift\
     pause
     exit /b 1
 )
 
 set "ZIP=%USERPROFILE%\Downloads\CounterShift-latest.zip"
+if not exist "%ZIP%" if exist "CounterShift-latest.zip" set "ZIP=%CD%\CounterShift-latest.zip"
 if not exist "%ZIP%" (
-    if exist "CounterShift-latest.zip" set "ZIP=%CD%\CounterShift-latest.zip"
+    echo  ERROR: cannot find CounterShift-latest.zip in Downloads.
+    echo  Put it there, then run this again. Nothing has been changed.
+    pause
+    exit /b 1
 )
-if not exist "%ZIP%" (
-    echo  NOTE: no CounterShift-latest.zip in Downloads.
-    echo        Skipping the file update and just committing what is here.
-    echo.
-    goto verify
-)
+echo  using zip: %ZIP%
+echo.
 
-echo [1/4] updating files from the zip...
+echo [1/5] replacing files from the zip...
+if /i "%FORCE%"=="force" (
+    echo       force mode: removing files that the zip will replace
+    python -c "import zipfile,pathlib,os; z=zipfile.ZipFile(r'%ZIP%'); [os.remove(n) for n in z.namelist() if os.path.isfile(n) and n not in ('.gitignore','.gitattributes')]"
+)
 python -m zipfile -e "%ZIP%" .
 if errorlevel 1 (
-    echo  ERROR: could not extract the zip.
+    echo  ERROR: extraction failed.
     pause
     exit /b 1
 )
 echo       done.
 
-:verify
 echo.
-echo [2/4] checking for the new files...
-set "MISSING="
-if not exist "scripts\calibrate_difficulty.py" set "MISSING=scripts\calibrate_difficulty.py"
-if not exist "PLAY.bat" set "MISSING=%MISSING% PLAY.bat"
-if not exist "countershift\render\hud.py" set "MISSING=%MISSING% countershift\render\hud.py"
-
-if not "%MISSING%"=="" (
-    echo  STILL MISSING:%MISSING%
+echo [2/5] verifying the files are genuinely the new versions...
+python scripts\verify_build.py
+if errorlevel 1 (
     echo.
-    echo  The update did not land. Stop here and send this text to Simra
-    echo  instead of pushing, so GitHub does not get a half-updated build.
+    echo  STOPPED. The files are present but still the OLD versions.
+    echo  Nothing has been committed or pushed, so GitHub is untouched.
+    echo.
+    echo  Run this instead:
+    echo      FINISH_UPDATE.bat force
     pause
     exit /b 1
 )
-echo       all present.
 
 echo.
-echo [3/4] committing...
+echo [3/5] committing...
 git rev-parse --is-inside-work-tree >nul 2>&1
 if errorlevel 1 (
     echo  ERROR: this folder is not a git repository.
@@ -77,34 +75,39 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-
 git add -A
 git commit -m "feat: playtest fixes - aim assist, mode cycling, difficulty presets, new HUD"
-if errorlevel 1 (
-    echo       nothing new to commit - files were already up to date.
-)
+if errorlevel 1 echo       nothing new to commit (already up to date).
 
 echo.
-echo [4/4] pushing to GitHub...
+echo [4/5] pushing to GitHub...
 git push origin main
 if errorlevel 1 (
     echo.
     echo  Push failed. If it says "Updates were rejected", run:
     echo      git pull --rebase origin main
-    echo  then double-click this file again.
-    echo.
+    echo  then run this file again.
     pause
     exit /b 1
 )
 
 echo.
+echo [5/5] confirming GitHub matches this folder...
+git fetch -q origin
+git status -sb | findstr /c:"ahead" >nul
+if not errorlevel 1 (
+    echo  WARNING: local is still ahead of origin. Push may not have completed.
+) else (
+    echo       local and origin/main are in sync.
+)
+
+echo.
 echo ============================================================
-echo  DONE. GitHub now has the latest build.
+echo  DONE. GitHub now has the current build.
 echo ============================================================
 echo.
-echo  Check it in a browser:
-echo      https://github.com/simra-imran-1/CounterShift
-echo.
+echo  Check in a browser:
+echo      https://github.com/simra-imran-1/CounterShift/commits/main/
 echo  Play it:
 echo      python scripts\run_game.py -d medium
 echo.

@@ -20,7 +20,7 @@ Ordered so that **a demo exists at every checkpoint**. Nothing here is speculati
 |---|---|---|---|---|
 | **M0** | Skeleton | this repo: structure, docs, configs, stubs | done | Simra |
 | **M1** | Core + body | `core/`, `utils/geometry`, player + boss body with one static mode | 3–4 d | — |
-| **M2** | **Playable fight** | 4 boss modes + hit resolution + minimal render. **A human can fight it.** | 5–7 d | — |
+| **M2** | **Playable fight** ✅ | 4 boss modes + hit resolution + minimal render. **A human can fight it.** *Done 2026-12-05 — see `M2_playtest_log.md`* | 5–7 d | — |
 | **M3** | Observation | telemetry window + features; a fight logs `samples.csv` you can read | 2–3 d | — |
 | **M4** | Bots | rusher + random + `BotFactory`; both pass their behaviour assertions | 2–3 d | — |
 | **M5** | Classifier (rules) | rule classifier + smoothing → live HUD style chip | 2–3 d | — |

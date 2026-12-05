@@ -34,12 +34,25 @@ def build_stamp() -> tuple[str, str, str]:
     except Exception:
         pass
 
-    # How the deps are split tells us which generation of the build this is.
-    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    if "\nplay = [" in pyproject and 'dependencies = [\n    "pyyaml>=6.0",\n]' in pyproject:
-        build = "slim (play extra, 2 packages)"
+    # Fingerprint the build by FEATURES, not by version number: several different builds
+    # all called themselves 0.2.0, which wasted everyone's time.
+    features = []
+    if (ROOT / "scripts" / "calibrate_difficulty.py").exists():
+        features.append("difficulty presets")
+    if "difficulty:" in (ROOT / "configs" / "base.yaml").read_text(encoding="utf-8"):
+        features.append("calibrated HP")
+    if (ROOT / "PLAY.bat").exists():
+        features.append("launchers")
+    if (ROOT / "countershift" / "render" / "hud.py").exists() and \
+            "MODE_HINTS" in (ROOT / "countershift" / "render" / "hud.py").read_text(encoding="utf-8"):
+        features.append("teaching HUD")
+
+    if len(features) >= 4:
+        build = "current (" + ", ".join(features) + ")"
+    elif features:
+        build = "OUT OF DATE — only has: " + ", ".join(features)
     else:
-        build = "OLD (heavy deps, ~100 MB install)"
+        build = "OUT OF DATE — pre-dates the playable build"
     return version, commit, build
 
 
@@ -54,9 +67,8 @@ def main() -> int:
     print(f"version  {version}")
     print(f"commit   {commit}")
     print(f"build    {build}")
-    if build.startswith("OLD"):
-        problems.append('this build predates the slimmed deps — update it, or install with '
-                        '`pip install pygame pyyaml` instead of `[dev]`')
+    if build.startswith("OUT OF DATE"):
+        problems.append("this copy is out of date — extract CounterShift-latest.zip over it")
 
     print(f"python   {sys.version.split()[0]}  ({sys.executable})")
     if sys.version_info < (3, 10):
@@ -94,6 +106,14 @@ def main() -> int:
         assert result is not None, "fight never reached an outcome"
         print(f"  {OK} ran a full fight: {result.outcome.value} after {result.duration:.1f}s")
         print(f"       boss hp {cfg.get('boss.max_hp')}, player hp {cfg.get('player.max_hp')}")
+        try:
+            presets = cfg.section("difficulty")["presets"]
+            default = cfg.get("difficulty.default")
+            pre = presets[default]
+            print(f"       default difficulty '{default}': boss {pre['boss_hp']}, "
+                  f"you {pre['player_hp']}, aiming for ~{pre['target_seconds']}s")
+        except Exception:
+            print("       no difficulty presets in this build")
     except Exception as exc:  # noqa: BLE001
         print(f"  {BAD} fight failed: {type(exc).__name__}: {exc}")
         problems.append(f"simulation error: {type(exc).__name__}: {exc}")
