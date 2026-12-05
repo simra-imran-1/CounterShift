@@ -43,3 +43,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# push helper written for the team, not part of the project
+PUSH_INSTRUCTIONS.md
