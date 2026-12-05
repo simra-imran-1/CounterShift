@@ -1,0 +1,39 @@
+# =============================================================================
+# Experiment: CLASSIFIER ABLATION
+# Holds the boss policy fixed (rule_based) and varies ONLY the observer, to
+# isolate "how much does better player modeling buy us?" — a clean, answerable
+# question and a strong section of the report.
+#
+#   rule      : hand thresholds               (interpretable lower bound)
+#   kmeans    : unsupervised, k=3..6          (discovery + silhouette curve)
+#   gnb       : Gaussian Naive Bayes          (proposal's choice)
+#   rf        : Random Forest                 (accuracy upper bound)
+#
+# Also run with the SIMPLIFIED 4-feature vector (proposal v1) vs the extended
+# 10-feature vector, and report the delta. That table alone justifies the design.
+# =============================================================================
+policy:
+  kind: "rule_based"      # fixed
+
+modeling:
+  classifier: "gnb"       # override per run; see the ablation script
+  smoothing:
+    k: 3
+    n: 5
+    confidence_floor: 0.55
+  supervised:
+    kind: "gnb"
+    class_weight: "balanced"
+    cv_folds: 5
+  corpus:
+    fights: 400
+    fight_seconds: 45
+    blend_max: 0.5
+    jitter: true
+    test_frac: 0.25
+    split_by: "fight"
+
+evaluation:
+  seeds: 10
+  policies: [rule_based]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]

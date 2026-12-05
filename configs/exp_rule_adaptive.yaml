@@ -1,0 +1,21 @@
+# =============================================================================
+# Experiment: RULE-BASED ADAPTATION (guaranteed-working adaptive boss)
+# The hand-written counter table. Ships first. This is the second control:
+# "adaptation without learning". If a learner cannot beat this, say so honestly.
+# =============================================================================
+policy:
+  kind: "rule_based"
+  decision_interval: 1.0
+  min_style_hold: 0.80
+
+modeling:
+  classifier: "rule"
+  smoothing:
+    k: 3
+    n: 5
+    confidence_floor: 0.55
+
+evaluation:
+  seeds: 20
+  policies: [rule_based]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]

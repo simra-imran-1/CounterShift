@@ -1,0 +1,22 @@
+# =============================================================================
+# Experiment: BANDIT ADAPTATION
+# Learns per-style arm values (UCB1). Cold-started from the rule table so that
+# any improvement over exp_rule_adaptive is attributable to learning alone.
+# =============================================================================
+policy:
+  kind: "bandit_ucb"
+  decision_interval: 1.0
+  explore_cap_per_fight: 0.25
+  bandit:
+    algorithm: "ucb1"
+    c: 1.2
+    prior: "rule_table"
+    persist: "models/bandit_exp.json"   # separate file so experiments never mix
+
+modeling:
+  classifier: "rule"          # hold the observer fixed; change ONE thing per experiment
+
+evaluation:
+  seeds: 20
+  policies: [bandit_ucb]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]

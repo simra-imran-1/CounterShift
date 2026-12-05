@@ -1,0 +1,21 @@
+# =============================================================================
+# Experiment: BASELINE / CONTROL
+# Static boss (one mode, never adapts) — the number every adaptive claim is
+# measured against. Use this exact file to generate the control row of the report.
+# =============================================================================
+policy:
+  kind: "static_chase"     # run once per static mode, or pass --policies on the CLI
+  decision_interval: 5.0   # irrelevant for static policies, but keeps logs uniform
+
+modeling:
+  classifier: "rule"       # still runs, so the HUD/logs are comparable across runs
+
+telemetry:
+  log:
+    events: true
+    samples: true
+
+evaluation:
+  seeds: 20
+  policies: [static_chase, static_ranged, static_shield, static_slam]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]

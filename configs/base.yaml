@@ -1,0 +1,271 @@
+# =============================================================================
+# CounterShift — base configuration
+# -----------------------------------------------------------------------------
+# Every tuning number in the game lives here. Gameplay code must not hardcode
+# values: it reads them from this file through ``core.config.Config``.
+#
+# UNITS  (strict — no exceptions)
+#   px      pixels, logical resolution 960x600
+#   s       seconds (never frames, never ms)
+#   hp      hit points
+#   deg     degrees (converted to radians at the geometry boundary)
+#   /s      per second
+#
+# Sign conventions
+#   boss.closing_positive  +x means the boss moves toward the player
+#   reward.taken is SUBTRACTED, so it is stored as a positive magnitude
+# =============================================================================
+
+meta:
+  name: "CounterShift"
+  version: "0.1.0"
+  feature_schema: "1.1.0"       # bumping this invalidates trained artifacts
+  arena_seed_stream: "arena"
+
+# ----------------------------------------------------------------------------- 
+# Rendering window (logical resolution is fixed; window is letterboxed)
+# -----------------------------------------------------------------------------
+display:
+  logical_width: 960
+  logical_height: 600
+  window_scale: 1.0
+  vsync: true
+  target_fps: 60
+  show_fps: false
+  show_debug_hud: false          # F1 toggles at runtime
+  screen_shake: true             # accessibility + projector safety
+  damage_numbers: true
+  hitstop: true
+
+# -----------------------------------------------------------------------------
+# Arena
+# -----------------------------------------------------------------------------
+arena:
+  width: 912                    # inner playfield (logical minus margins)
+  height: 552
+  margin: 24
+  wall_bounce: false
+  obstacles: []                 # v1: none. Rect list {x,y,w,h} reserved for later.
+  spawn:
+    player: [0.50, 0.80]        # fractions of arena w/h
+    boss:   [0.50, 0.30]
+    jitter_px: 0                # 0 in evaluation, 8-16 feels better for humans
+
+# -----------------------------------------------------------------------------
+# Player
+# -----------------------------------------------------------------------------
+player:
+  max_hp: 100
+  move_speed: 220               # px/s
+  radius: 14
+  attack:
+    range: 52
+    arc_deg: 90
+    damage: 12
+    cooldown: 0.35
+    windup: 0.06
+    active: 0.10
+    recovery: 0.08
+    lunge_px: 10                # tiny forward lunge: reads as commitment
+  dodge:
+    speed: 620
+    duration: 0.18
+    cooldown: 1.20
+    iframes: 0.18
+  invuln_after_hit: 0.25
+
+# -----------------------------------------------------------------------------
+# Boss
+# -----------------------------------------------------------------------------
+boss:
+  name: "THE ADAPTIVE"
+  max_hp: 600
+  radius: 34
+
+  chase:
+    speed: 190
+    melee_range: 74
+    windup: 0.45                # >= telegraph_min_duration, always
+    active: 0.14
+    recovery: 0.35              # real punish window
+    damage: 18
+    arc_deg: 110
+    retreat_patience: 2.0       # leaves CHASE if player keeps running this long
+
+  ranged:
+    speed: 150
+    preferred_range: 320
+    range_band_px: 60           # ± band where it strafes instead of kiting
+    projectile_speed: 340
+    projectile_damage: 11
+    projectile_radius: 7
+    volley_count: 3
+    volley_spread_deg: 14
+    fire_interval: 1.10
+    fire_windup: 0.30
+    pressure_exit_range: 130    # exits RANGED if player stays closer than this
+    pressure_exit_time: 1.5
+
+  shield:
+    speed: 90
+    damage_mult: 0.25           # damage taken while shielded
+    hold: 1.30
+    drop_vulnerable: 0.55
+    counter_window: 0.45
+    counter_damage: 22
+    break_threshold: 45         # blocked damage that breaks the shield early
+
+  slam:
+    windup: 0.85
+    active: 0.18
+    recovery: 0.60
+    radius: 165
+    damage: 26
+    cooldown: 4.0
+    knockback: 260
+
+  general:
+    mode_min_dwell: 0.90
+    reposition_time: 0.45
+    enrage_hp_frac: 0.30
+    enrage_speed_mult: 1.18
+    enrage_interval_mult: 0.80
+    intro_time: 1.10            # "wake up" beat before the fight is live
+
+# -----------------------------------------------------------------------------
+# Telemetry — the observation layer. Changing these changes feature semantics.
+# -----------------------------------------------------------------------------
+telemetry:
+  window_seconds: 6.0
+  sample_hz: 20
+  idle_speed_eps: 25            # px/s below which the player counts as idle
+  telegraph_reaction_window: 0.35
+  hit_and_run_retreat_window: 0.80
+  min_samples_ready: 20
+  log:
+    events: true
+    samples: true
+    sample_every_n: 1           # downsample when fights get big
+    out_dir: "data/fights"
+
+# -----------------------------------------------------------------------------
+# Player-style classifier
+# -----------------------------------------------------------------------------
+modeling:
+  classifier: "rule"            # rule | kmeans | gnb | rf
+  smoothing:
+    k: 3                        # must win k of ...
+    n: 5                        # ... the last n windows
+    confidence_floor: 0.55
+    min_hold_seconds: 0.80      # policy ignores younger styles
+  kmeans:
+    k: 3
+    try_k: [3, 4, 5, 6]
+  supervised:
+    kind: "gnb"
+    class_weight: "balanced"
+    cv_folds: 5
+  corpus:
+    fights: 400
+    fight_seconds: 45
+    blend_max: 0.5
+    jitter: true
+    test_frac: 0.25
+    split_by: "fight"           # NEVER "window" — that leaks
+
+# -----------------------------------------------------------------------------
+# Adaptation policy — the boss's brain
+# -----------------------------------------------------------------------------
+policy:
+  kind: "rule_based"            # static_chase|static_ranged|static_shield|static_slam
+                                # rule_based|bandit_ucb|bandit_eps|q_learning
+  decision_interval: 1.0        # proposal says 1-2 s; 1.0 for adaptive policies
+  explore_cap_per_fight: 0.25
+  min_style_hold: 0.80
+
+  reward:
+    hit: 1.0                    # per hp dealt to the player
+    taken: 1.0                  # per hp taken from the boss (subtracted)
+    style_miss: 0.5             # chosen mode failed to pressure the detected style
+    switch: 0.2                 # cost of changing mode
+    win: 10.0
+    clip: [-20.0, 20.0]
+
+  bandit:
+    algorithm: "ucb1"           # ucb1 | epsilon_greedy
+    c: 1.2                      # UCB exploration coefficient
+    epsilon: 0.15
+    prior: "rule_table"         # cold-start from the counter table
+    persist: "models/bandit.json"
+
+  qlearning:
+    alpha: 0.25
+    gamma: 0.90
+    epsilon_start: 0.30
+    epsilon_min: 0.05
+    epsilon_decay: 0.85         # per fight
+    warm_start: "rule_table"
+    persist: "models/q_table.json"
+
+  guard:
+    min_dwell_seconds: 0.90
+    min_style_hold_seconds: 0.80
+    max_same_mode_streak: 3
+    forbid_switch_during_telegraph: true
+    damage_mode_windup_required: true
+
+# -----------------------------------------------------------------------------
+# Bots — the test subjects. Ground truth for the corpus.
+# -----------------------------------------------------------------------------
+bots:
+  reaction_delay: 0.22          # s; humans are 0.15-0.30
+  aim_noise: 0.08
+  rusher:
+    aggression: 0.95
+    dodge_discipline: 0.25
+  kiter:
+    target_radius: 240
+    greed: 0.20                 # chance to stay one beat too long
+    dodge_discipline: 0.70
+  camper:
+    anchor_range: 420
+    comfort_zone: 200
+    dodge_discipline: 0.90
+  random:
+    resample_interval: [0.5, 1.5]
+    attack_prob: 0.15
+  noisy_human:
+    reaction_delay: 0.26
+    aim_noise: 0.14
+
+# -----------------------------------------------------------------------------
+# Evaluation
+# -----------------------------------------------------------------------------
+evaluation:
+  max_fight_seconds: 90
+  seeds: 20
+  workers: 1
+  save_logs: true
+  policies: [static_chase, static_ranged, static_shield, static_slam,
+             rule_based, bandit_ucb, q_learning]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]
+  learning_curve:
+    fights: 30
+    checkpoint_every: 5
+  out_dir: "data/sweeps"
+  figure_dir: "reports/figures"
+
+# -----------------------------------------------------------------------------
+# Feel — the numbers that make it pleasant, kept apart from balance
+# -----------------------------------------------------------------------------
+feel:
+  hitstop: 0.045
+  shake_hit: 0.10
+  shake_slam: 0.28
+  shake_max_px: 6
+  telegraph_blink_hz: 3.0
+  telegraph_min_duration: 0.30
+  tile_flash_chance: 0.0        # reserved: floor accents
+  death_slowmo: 0.70
+  chip_fade: 0.25
+  mode_switch_pulse: 0.35

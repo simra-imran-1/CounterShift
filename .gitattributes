@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+# Binary-ish generated artifacts: never diff them
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.parquet binary
+*.joblib binary
+*.pdf binary
+
+# Configs and docs: keep LF and allow readable diffs
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.py text eol=lf

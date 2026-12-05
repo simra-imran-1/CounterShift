@@ -1,0 +1,33 @@
+# =============================================================================
+# Experiment: TABULAR Q-LEARNING
+# state = (player style, boss hp bracket)   action = boss mode
+# reward = damage dealt - damage taken (see policy/base.py for the full definition)
+#
+# Two knobs worth an ablation, in this order:
+#   1. gamma           0.90 vs 0.95 vs 0.99  (does lookahead matter in a 60 s fight?)
+#   2. epsilon_decay   0.85 vs 0.95         (how fast should it stop exploring?)
+# Run each as a separate sweep and put the winner in the report.
+# =============================================================================
+policy:
+  kind: "q_learning"
+  decision_interval: 1.0
+  explore_cap_per_fight: 0.25
+  qlearning:
+    alpha: 0.25
+    gamma: 0.90
+    epsilon_start: 0.30
+    epsilon_min: 0.05
+    epsilon_decay: 0.85
+    warm_start: "rule_table"
+    persist: "models/q_table_exp.json"
+
+modeling:
+  classifier: "rule"
+
+evaluation:
+  seeds: 20
+  policies: [q_learning]
+  bots: [rusher, kiter, camper, random, blended, noisy_human]
+  learning_curve:
+    fights: 30
+    checkpoint_every: 5

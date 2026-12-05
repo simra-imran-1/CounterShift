@@ -1,0 +1,45 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# --- tooling ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# --- generated data (regenerable; do NOT commit large artifacts) ---
+data/fights/
+data/sweeps/
+assets/data/*.parquet
+assets/data/*.csv
+!assets/data/.gitkeep
+
+# --- learned artifacts (versioned on disk, not in git) ---
+models/*
+!models/.gitkeep
+
+# --- generated figures: commit the ones you cite, ignore the rest ---
+reports/figures/*.png
+!reports/figures/README.md
+reports/*.tmp
+
+# --- mp4 / demo clips are large ---
+reports/*.mp4
+replays/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

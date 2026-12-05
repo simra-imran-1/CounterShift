@@ -1,0 +1,71 @@
+"""Persistence: versioned, validated artifacts for models and learned policy state.
+
+WHY THIS EXISTS
+    Learned state is the project's most fragile asset. A Q-table trained against a
+    particular feature definition is meaningless if the features change. So every saved
+    artifact carries a version triple and loads refuse politely:
+
+        { "artifact": "q_table", "version": "0.3.0",
+          "feature_schema": "1.1.0", "config_hash": "...",
+          "created": "2026-11-xxT..Z", "payload": {...} }
+
+    Load policy: mismatch on ``feature_schema`` -> hard error (silently using a stale
+    table produces nonsense the report would then present as a result).
+    Mismatch on ``config_hash`` -> warning (tuning changed, learned values may be stale).
+
+ARTIFACTS
+    models/style_classifier.joblib     fitted classifier + its labels
+    models/scaler.json                 frozen normaliser stats
+    models/q_table.json                Q table + epsilon schedule + fight counter
+    models/bandit.json                 counts + means per (style, mode)
+    models/registry.json               index of all artifacts + their versions
+
+STATUS: STUB — schema agreed, bodies pending.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+ARTIFACT_VERSION = "0.3.0"
+
+
+@dataclass
+class ArtifactEnvelope:
+    artifact: str
+    version: str = ARTIFACT_VERSION
+    feature_schema: str = ""
+    config_hash: str = ""
+    created: str = ""
+    payload: dict[str, Any] = field(default_factory=dict)
+
+
+class Store:
+    """Reads/writes artifact envelopes and validates versions.
+
+    TODO(build):
+        * ``save(name, payload, feature_schema, config_hash)`` -> atomic write
+        * ``load(name, expect_schema)`` -> envelope, or raise SchemaMismatch
+        * ``exists(name)``, ``list()``, ``describe()``
+        * joblib for sklearn objects (never pickle raw, joblib handles numpy better)
+        * always write to .tmp then os.replace
+    """
+
+    def __init__(self, root: Path | str = "models") -> None:
+        self.root = Path(root)
+
+    def save(self, name: str, payload: dict, *, feature_schema: str,
+             config_hash: str, binary: bool = False) -> Path:
+        raise NotImplementedError
+
+    def load(self, name: str, *, expect_schema: str | None = None) -> ArtifactEnvelope:
+        raise NotImplementedError
+
+    def exists(self, name: str) -> bool:
+        raise NotImplementedError
+
+
+class SchemaMismatch(RuntimeError):
+    """Raised when a saved artifact was produced under a different feature schema."""

@@ -1,0 +1,132 @@
+"""CLI entrypoint. Every way of running CounterShift goes through here.
+
+WHY THIS EXISTS
+    One command surface for the team, so the README can list six commands and everyone
+    (Windows laptops, the lab machines, CI) runs the same thing.
+
+SUBCOMMANDS (planned)
+    play       human vs. boss in a window          --policy rule_based --bot human
+    watch      bot plays, you watch, AI panel on   --bot rusher --policy q_learning
+    train      build the classifier corpus + fit   --fights 400
+    eval       full sweep -> data/sweeps/<id>      --seeds 20 --workers 4
+    curve      learning curve, one bot, N fights   --bot rusher --fights 30
+    figures    regenerate every report figure      --sweep <run_id>
+    replay     play back a recorded fight          --file replays/x.jsonl --speed 0.5
+    selftest   run the test suite + a 5-fight smoke sweep
+
+STATUS: STUB — argparse skeleton only; handlers raise NotImplementedError until the
+corresponding subsystem lands. Order of implementation is in docs/08_roadmap.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="countershift",
+        description="Adaptive boss fight — observe the player, classify the style, counter it.",
+    )
+    p.add_argument("--config", default="configs/base.yaml", help="config YAML")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--headless", action="store_true", help="no window, fixed timestep")
+
+    sub = p.add_subparsers(dest="command", required=True)
+
+    play = sub.add_parser("play", help="human vs. boss")
+    play.add_argument("--policy", default="rule_based")
+    play.add_argument("--record", action="store_true")
+
+    watch = sub.add_parser("watch", help="bot plays, you watch")
+    watch.add_argument("--bot", default="rusher")
+    watch.add_argument("--policy", default="q_learning")
+    watch.add_argument("--speed", type=float, default=1.0)
+
+    train = sub.add_parser("train", help="build corpus and fit the style classifier")
+    train.add_argument("--fights", type=int, default=400)
+    train.add_argument("--classifier", default="gnb", choices=["rule", "kmeans", "gnb", "rf"])
+
+    ev = sub.add_parser("eval", help="headless sweep")
+    ev.add_argument("--seeds", type=int, default=20)
+    ev.add_argument("--workers", type=int, default=1)
+    ev.add_argument("--policies", nargs="*", default=None)
+    ev.add_argument("--bots", nargs="*", default=None)
+
+    curve = sub.add_parser("curve", help="sequential learning curve")
+    curve.add_argument("--policy", default="q_learning")
+    curve.add_argument("--bot", default="rusher")
+    curve.add_argument("--fights", type=int, default=30)
+
+    fig = sub.add_parser("figures", help="regenerate report figures")
+    fig.add_argument("--sweep", required=True)
+
+    rep = sub.add_parser("replay", help="play back a recording")
+    rep.add_argument("--file", required=True)
+    rep.add_argument("--speed", type=float, default=1.0)
+
+    sub.add_parser("selftest", help="tests + smoke sweep")
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    handlers = {
+        "play": _cmd_play,
+        "watch": _cmd_watch,
+        "train": _cmd_train,
+        "eval": _cmd_eval,
+        "curve": _cmd_curve,
+        "figures": _cmd_figures,
+        "replay": _cmd_replay,
+        "selftest": _cmd_selftest,
+    }
+    return handlers[args.command](args)
+
+
+# --- handlers (one liners once the subsystems exist) ------------------------ #
+def _cmd_play(args) -> int:
+    """TODO(build): App(cfg, player_kind="human", policy=args.policy).run()"""
+    raise NotImplementedError("countershift play")
+
+
+def _cmd_watch(args) -> int:
+    """TODO(build): App with a BotController on the player slot + debug HUD on."""
+    raise NotImplementedError("countershift watch")
+
+
+def _cmd_train(args) -> int:
+    """TODO(build): CorpusBuilder -> Normaliser -> ClassifierFactory -> Store.save."""
+    raise NotImplementedError("countershift train")
+
+
+def _cmd_eval(args) -> int:
+    """TODO(build): SweepRunner(SweepSpec(...)).run() -> summary -> plots.build_all."""
+    raise NotImplementedError("countershift eval")
+
+
+def _cmd_curve(args) -> int:
+    """TODO(build): LearningCurveRunner().run(...) -> reports/curve_<policy>_<bot>.png"""
+    raise NotImplementedError("countershift curve")
+
+
+def _cmd_figures(args) -> int:
+    """TODO(build): load data/sweeps/<id>/index.csv -> plots.build_all."""
+    raise NotImplementedError("countershift figures")
+
+
+def _cmd_replay(args) -> int:
+    """TODO(build): ReplaySource + App at the requested speed."""
+    raise NotImplementedError("countershift replay")
+
+
+def _cmd_selftest(args) -> int:
+    """TODO(build): pytest -q, then a 5-fight smoke sweep asserting no aborts."""
+    raise NotImplementedError("countershift selftest")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

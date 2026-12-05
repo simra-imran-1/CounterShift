@@ -1,0 +1,73 @@
+[project]
+name = "countershift"
+version = "0.1.0"
+description = "An adaptive boss fight that learns to counter your play style"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Simra Imran" },
+    { name = "Muhammad Hamza Hashim" },
+    { name = "Muhammad Shehryar Azhar" },
+]
+keywords = ["game-ai", "player-modeling", "reinforcement-learning", "bandit", "pygame"]
+
+dependencies = [
+    "pygame>=2.5",          # playable build only; headless eval never imports it
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scikit-learn>=1.4",
+    "matplotlib>=3.8",
+    "pyyaml>=6.0",
+    "joblib>=1.3",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "ruff>=0.4",
+    "mypy>=1.9",
+    "ipykernel>=6.29",
+    "jupyterlab>=4.1",     # notebooks for exploration
+    "pyarrow>=15.0",       # parquet corpus
+    "rich>=13.7",          # pretty console output for sweeps
+]
+docs = ["mkdocs>=1.5", "mkdocs-material>=9.5"]
+
+[project.scripts]
+countershift = "countershift.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["countershift"]
+
+# --------------------------------------------------------------------------- #
+# Tooling
+# --------------------------------------------------------------------------- #
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: full sweeps (deselect with -m 'not slow')",
+    "gui: needs a real display, skipped in CI",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["countershift", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002"]   # unicode in docstring diagrams is intentional
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+disallow_untyped_defs = false    # relaxed while the skeleton is stubs; tighten at v1.0
+ignore_missing_imports = true

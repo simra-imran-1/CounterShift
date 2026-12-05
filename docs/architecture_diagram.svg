@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 900" width="1240" height="900" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c8798"/>
+    </marker>
+    <marker id="arrowHot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#e24e7e"/>
+    </marker>
+    <marker id="arrowCool" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#56e3d6"/>
+    </marker>
+    <marker id="arrowGold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#ffba50"/>
+    </marker>
+    <style>
+      .band   { fill:#12151d; stroke:#2c3242; stroke-width:1.5; }
+      .card   { fill:#171b25; stroke:#2c3242; stroke-width:1.5; }
+      .cardA  { fill:#17222b; stroke:#2f5a5e; stroke-width:1.5; }
+      .cardB  { fill:#241a26; stroke:#5e2f45; stroke-width:1.5; }
+      .cardC  { fill:#1d2029; stroke:#4a4a68; stroke-width:1.5; }
+      .title  { fill:#e2e8f0; font-size:19px; font-weight:600; letter-spacing:.5px; }
+      .sub    { fill:#8b97a8; font-size:12px; }
+      .lbl    { fill:#e2e8f0; font-size:12.5px; font-weight:600; }
+      .dim    { fill:#8b97a8; font-size:11px; }
+      .file   { fill:#6f7c90; font-size:10px; }
+      .num    { fill:#ffba50; font-size:11px; font-weight:700; }
+      .wire   { stroke:#7c8798; stroke-width:1.6; fill:none; }
+      .wireHot{ stroke:#e24e7e; stroke-width:1.8; fill:none; }
+      .wireCool{stroke:#56e3d6; stroke-width:1.8; fill:none; }
+      .wireGold{stroke:#ffba50; stroke-width:1.8; fill:none; stroke-dasharray:5 4; }
+      .tag    { fill:#ffba50; font-size:10px; }
+    </style>
+  </defs>
+
+  <rect width="1240" height="900" fill="#0e1016"/>
+
+  <!-- header -->
+  <text x="40" y="46" class="title">CounterShift — AI core loop &amp; system map</text>
+  <text x="40" y="68" class="sub">skeleton v0.1 · one arrow = one object crossing a module boundary · the AI touches the world only at set_mode()</text>
+
+  <!-- ============ BAND 1: SIMULATION (60 Hz) ============ -->
+  <rect x="40" y="92" width="360" height="470" class="band" rx="8"/>
+  <text x="58" y="118" class="sub">SIMULATION · every frame · fixed 1/60 s</text>
+  <text x="58" y="136" class="file">countershift/play/fight.py</text>
+
+  <rect x="60" y="150" width="320" height="46" class="cardA" rx="6"/>
+  <text x="74" y="170" class="lbl">1. poll input</text>
+  <text x="74" y="187" class="file">keyboard · bot · replay  →  Intent</text>
+
+  <rect x="60" y="208" width="320" height="46" class="cardA" rx="6"/>
+  <text x="74" y="228" class="lbl">2. player.update(intent, dt)</text>
+  <text x="74" y="245" class="file">entities/player.py · move · attack · dodge · i-frames</text>
+
+  <rect x="60" y="266" width="320" height="46" class="cardA" rx="6"/>
+  <text x="74" y="286" class="lbl">3. boss.update(world, dt)</text>
+  <text x="74" y="303" class="file">combat/boss_modes.py · active mode FSM · telegraphs</text>
+
+  <rect x="60" y="324" width="320" height="46" class="cardA" rx="6"/>
+  <text x="74" y="344" class="lbl">4. projectiles + hit resolution</text>
+  <text x="74" y="361" class="file">combat/resolution.py · the only writer of .hp</text>
+
+  <rect x="60" y="382" width="320" height="46" class="cardA" rx="6"/>
+  <text x="74" y="402" class="lbl">5. outcome check</text>
+  <text x="74" y="419" class="file">hp ≤ 0 · 90 s timeout · draw</text>
+
+  <rect x="60" y="440" width="320" height="52" class="cardA" rx="6"/>
+  <text x="74" y="460" class="lbl">6. WorldSnapshot</text>
+  <text x="74" y="477" class="file">core/types.py · frozen · the ONLY object</text>
+  <text x="74" y="490" class="file">that crosses into AI / render / logging</text>
+
+  <!-- arrows down the sim column -->
+  <path d="M220 196 L220 208" class="wire" marker-end="url(#arrow)"/>
+  <path d="M220 254 L220 266" class="wire" marker-end="url(#arrow)"/>
+  <path d="M220 312 L220 324" class="wire" marker-end="url(#arrow)"/>
+  <path d="M220 370 L220 382" class="wire" marker-end="url(#arrow)"/>
+  <path d="M220 428 L220 440" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- ============ BAND 2: OBSERVATION ============ -->
+  <rect x="440" y="92" width="330" height="470" class="band" rx="8"/>
+  <text x="458" y="118" class="sub">OBSERVATION · 20 Hz sampling</text>
+  <text x="458" y="136" class="file">countershift/telemetry/</text>
+
+  <rect x="460" y="150" width="290" height="58" class="card" rx="6"/>
+  <text x="474" y="170" class="lbl">BehaviorTracker.tick()</text>
+  <text x="474" y="187" class="file">distance · speed · attacks · dodges</text>
+  <text x="474" y="200" class="file">damage · telegraph flags</text>
+
+  <rect x="460" y="220" width="290" height="46" class="card" rx="6"/>
+  <text x="474" y="240" class="lbl">SlidingWindow — 6 s ring</text>
+  <text x="474" y="257" class="file">120 samples · counters exact, not sampled</text>
+
+  <rect x="460" y="278" width="290" height="74" class="card" rx="6"/>
+  <text x="474" y="298" class="lbl">FeatureExtractor</text>
+  <text x="474" y="315" class="file">avg_distance  attack_rate  dodge_rate</text>
+  <text x="474" y="328" class="file">idle_ratio  closing_speed  volatility</text>
+  <text x="474" y="341" class="file">hit_and_run_index  + 3 more</text>
+
+  <rect x="460" y="364" width="290" height="46" class="card" rx="6"/>
+  <text x="474" y="384" class="lbl">FeatureVector</text>
+  <text x="474" y="401" class="file">telemetry/features.py · schema v1.1.0</text>
+
+  <text x="474" y="434" class="tag">min_samples_ready = 20  →  else UNKNOWN</text>
+  <text x="474" y="452" class="dim">warm-up windows excluded from training</text>
+
+  <path d="M605 208 L605 220" class="wire" marker-end="url(#arrow)"/>
+  <path d="M605 266 L605 278" class="wire" marker-end="url(#arrow)"/>
+  <path d="M605 352 L605 364" class="wire" marker-end="url(#arrow)"/>
+
+  <!-- snapshot -> observation -->
+  <path d="M380 466 L460 466 L460 200" class="wireCool" marker-end="url(#arrowCool)"/>
+  <text x="392" y="458" class="tag">snapshot</text>
+
+  <!-- ============ BAND 3: DECISION (1 Hz) ============ -->
+  <rect x="810" y="92" width="390" height="470" class="band" rx="8"/>
+  <text x="828" y="118" class="sub">DECISION · every 1.0 s</text>
+  <text x="828" y="136" class="file">modeling/ → policy/</text>
+
+  <rect x="830" y="150" width="350" height="60" class="cardB" rx="6"/>
+  <text x="844" y="170" class="lbl">StyleClassifier</text>
+  <text x="844" y="187" class="file">rule thresholds → k-means → Naive Bayes</text>
+  <text x="844" y="200" class="file">may answer UNKNOWN — never hallucinates</text>
+
+  <rect x="830" y="222" width="350" height="52" class="cardB" rx="6"/>
+  <text x="844" y="242" class="lbl">SmoothedStyleEstimator</text>
+  <text x="844" y="259" class="file">3-of-5 vote · confidence floor 0.55 · hold ≥0.8 s</text>
+
+  <rect x="830" y="286" width="350" height="74" class="cardB" rx="6"/>
+  <text x="844" y="306" class="lbl">Policy.decide()</text>
+  <text x="844" y="323" class="file">rule table · UCB1 bandit · tabular Q-learning</text>
+  <text x="844" y="336" class="file">state = style × boss HP bracket</text>
+  <text x="844" y="349" class="file">reward = dmg dealt − dmg taken + win</text>
+
+  <rect x="830" y="372" width="350" height="58" class="cardB" rx="6"/>
+  <text x="844" y="392" class="lbl">PolicyGuard.check()</text>
+  <text x="844" y="409" class="file">telegraph lock · dwell ≥0.9 s · style hold</text>
+  <text x="844" y="422" class="file">streak cap · cooldowns · exploration cap</text>
+
+  <path d="M1005 210 L1005 222" class="wire" marker-end="url(#arrow)"/>
+  <path d="M1005 274 L1005 286" class="wire" marker-end="url(#arrow)"/>
+  <path d="M1005 360 L1005 372" class="wire" marker-end="url(#arrow)"/>
+
+  <text x="844" y="452" class="tag">blocked decisions are counted &amp; shown — never silent</text>
+
+  <!-- featurevector -> classifier -->
+  <path d="M750 386 L790 386 L790 180 L830 180" class="wire" marker-end="url(#arrow)"/>
+  <text x="760" y="330" class="tag">features</text>
+
+  <!-- ============ THE CHOKEPOINT ============ -->
+  <rect x="830" y="500" width="350" height="62" fill="#2a1520" stroke="#e24e7e" stroke-width="2.2" rx="6"/>
+  <text x="844" y="521" class="lbl" fill="#ff9db8">boss.set_mode(mode)</text>
+  <text x="844" y="539" class="file" fill="#c08a9c">THE SINGLE CHOKEPOINT —</text>
+  <text x="844" y="553" class="file" fill="#c08a9c">why static-vs-adaptive is an honest A/B</text>
+  <path d="M1005 430 L1005 500" class="wireHot" marker-end="url(#arrowHot)"/>
+
+  <!-- chokepoint back into the sim (long return path) -->
+  <path d="M830 531 L790 531 L790 290 L380 290" class="wireHot" marker-end="url(#arrowHot)"/>
+  <text x="560" y="283" class="tag">Decision → mode</text>
+
+  <!-- ============ FEEDBACK (reward) ============ -->
+  <rect x="440" y="592" width="760" height="76" fill="#1d2029" stroke="#ffba50" stroke-width="1.6" rx="6"/>
+  <text x="458" y="614" class="lbl" fill="#ffba50">FEEDBACK · IntervalReport → Policy.observe()  ·  the ONLY place learning happens</text>
+  <text x="458" y="633" class="file">r = +damage_dealt_to_player  −damage_taken  −style_miss  −switch  +win   (clipped ±20)</text>
+  <text x="458" y="650" class="file">one update site ⇒ testable in isolation · ablatable with one flag · loggable per decision</text>
+  <!-- sim emits the interval report ... -->
+  <path d="M380 470 L410 470 L410 630 L440 630" class="wireGold" marker-end="url(#arrowGold)"/>
+  <!-- ... and the learner receives it back, closing the loop -->
+  <path d="M1160 592 L1160 566" class="wireGold" marker-end="url(#arrowGold)"/>
+  <text x="1168" y="582" class="tag">observe()</text>
+
+  <!-- ============ BOTTOM: consumers + evidence ============ -->
+  <rect x="40" y="700" width="360" height="152" class="band" rx="8"/>
+  <text x="58" y="724" class="sub">PRESENTATION · read-only consumer</text>
+  <text x="58" y="742" class="file">countershift/render/ — the only pygame importer</text>
+  <text x="58" y="768" class="dim">theme · silhouettes per mode · telegraph contract</text>
+  <text x="58" y="786" class="dim">HUD: style chip + mode chip + confidence</text>
+  <text x="58" y="804" class="dim">FX: 45 ms hitstop · shake · dodge trail · vuln glow</text>
+  <text x="58" y="828" class="tag">every number shown is a number the code uses</text>
+
+  <rect x="440" y="700" width="360" height="152" class="band" rx="8"/>
+  <text x="458" y="724" class="sub">EVIDENCE · headless, no display</text>
+  <text x="458" y="742" class="file">countershift/evaluation/</text>
+  <text x="458" y="768" class="dim">7 policies × 6 bots × 20 seeds = 840 fights</text>
+  <text x="458" y="786" class="dim">fixed timestep ⇒ ~5 ms per fight</text>
+  <text x="458" y="804" class="dim">metrics · bootstrap CIs · paired deltas</text>
+  <text x="458" y="828" class="tag">9 figures — fig_02 flat ⇒ learning is broken</text>
+
+  <rect x="830" y="700" width="370" height="152" class="band" rx="8"/>
+  <text x="848" y="724" class="sub">DETERMINISM CONTRACT</text>
+  <text x="848" y="750" class="dim">fight = f(config, seed, controller, policy)</text>
+  <text x="848" y="770" class="dim">all randomness → core/rng.py, named streams</text>
+  <text x="848" y="790" class="dim">all time → core/clock.py, fixed 1/60 s</text>
+  <text x="848" y="810" class="dim">replays record intents → divergence = 0 frames</text>
+  <text x="848" y="834" class="tag">without this, "it acted weird once" is unfalsifiable</text>
+
+  <!-- snapshot -> presentation/evidence -->
+  <path d="M380 470 L400 470 L400 776 L440 776" class="wire" marker-end="url(#arrow)"/>
+</svg>
