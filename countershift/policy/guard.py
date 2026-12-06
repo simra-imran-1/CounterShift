@@ -40,6 +40,18 @@ class GuardConfig:
     damage_mode_windup_required: bool = True
     exploration_cap_per_fight: float = 0.25
 
+    @classmethod
+    def from_config(cls, cfg) -> "GuardConfig":  # noqa: ANN001
+        get = cfg.get
+        return cls(
+            min_dwell_seconds=float(get("policy.guard.min_dwell_seconds", get("general.mode_min_dwell", 0.9))),
+            min_style_hold_seconds=float(get("policy.guard.min_style_hold_seconds", get("policy.min_style_hold", 0.8))),
+            max_same_mode_streak=int(get("policy.guard.max_same_mode_streak", 3)),
+            forbid_switch_during_telegraph=bool(get("policy.guard.forbid_switch_during_telegraph", True)),
+            damage_mode_windup_required=bool(get("policy.guard.damage_mode_windup_required", True)),
+            exploration_cap_per_fight=float(get("policy.explore_cap_per_fight", 0.25)),
+        )
+
 
 class PolicyGuard:
     """Sanitises a Decision before the boss acts on it.
@@ -55,13 +67,67 @@ class PolicyGuard:
 
     def __init__(self, cfg: GuardConfig | None = None) -> None:
         self.cfg = cfg or GuardConfig()
+        self._counts: dict[str, int] = {}
+        self._explorations = 0
+        self._decisions = 0
+        self._last_mode: BossMode | None = None
+        self._same_streak = 0
+
+    def reset(self) -> None:
+        self._counts.clear()
+        self._explorations = 0
+        self._decisions = 0
+        self._last_mode = None
+        self._same_streak = 0
 
     def check(self, world: WorldSnapshot, decision: Decision,
-              style_hold_time: float) -> tuple[Decision | None, str]:
-        raise NotImplementedError("PolicyGuard.check")
+              style_hold_time: float,
+              available: list[BossMode] | None = None) -> tuple[Decision | None, str]:
+        if decision.mode == world.boss.mode:
+            return None, "noop"
+        available = list(BossMode) if available is None else list(available)
+
+        def block(reason: str) -> tuple[Decision | None, str]:
+            self._counts[reason] = self._counts.get(reason, 0) + 1
+            return None, reason
+
+        if self.cfg.forbid_switch_during_telegraph and world.boss.telegraph_active:
+            return block("telegraph")
+        if world.boss.mode_elapsed < self.cfg.min_dwell_seconds:
+            return block("dwell")
+        if (decision.player_style != PlayerStyle.UNKNOWN
+                and style_hold_time < self.cfg.min_style_hold_seconds):
+            return block("style_hold")
+        damage_modes = {BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM}
+        if decision.mode in damage_modes and self._last_mode == decision.mode:
+            self._same_streak += 1
+        else:
+            self._same_streak = 1
+        if (decision.mode in damage_modes
+                and self._same_streak > self.cfg.max_same_mode_streak):
+            alternate = next((m for m in available if m in damage_modes and m != decision.mode), None)
+            if alternate is None:
+                return block("streak")
+            decision = Decision(alternate, decision.confidence,
+                                decision.reason + " (guard: streak)",
+                                decision.player_style, decision.policy_name,
+                                decision.exploratory)
+            self._counts["streak"] = self._counts.get("streak", 0) + 1
+        if decision.mode not in available:
+            return block("unavailable")
+        if decision.exploratory:
+            cap = self.cfg.exploration_cap_per_fight * max(self._decisions + 1, 1)
+            if self._explorations >= cap:
+                return block("explore_cap")
+        self._decisions += 1
+        if decision.exploratory:
+            self._explorations += 1
+        self._last_mode = decision.mode
+        self._counts["accepted"] = self._counts.get("accepted", 0) + 1
+        return decision, "accepted"
 
     def stats(self) -> dict[str, int]:
-        raise NotImplementedError
+        return dict(self._counts)
 
 
 class PolicyFactory:
@@ -76,4 +142,40 @@ class PolicyFactory:
 
     @staticmethod
     def build(kind: str, cfg=None, *, seed: int = 0):  # noqa: ANN001
-        raise NotImplementedError("PolicyFactory.build")
+        from countershift.policy.base import PolicyConfig
+        from countershift.policy.rule_policy import RulePolicy
+        from countershift.policy.static_policy import StaticPolicy
+
+        policy_cfg = cfg if isinstance(cfg, PolicyConfig) else PolicyConfig.from_config(cfg) if cfg else PolicyConfig()
+        static_modes = {
+            "static_chase": BossMode.CHASE,
+            "static_ranged": BossMode.RANGED,
+            "static_shield": BossMode.SHIELD,
+            "static_slam": BossMode.SLAM,
+        }
+        if kind in static_modes:
+            return StaticPolicy(static_modes[kind], policy_cfg)
+        if kind == "rule_based":
+            return RulePolicy(policy_cfg)
+        if kind in {"bandit_ucb", "bandit_eps"}:
+            from countershift.policy.bandit_policy import BanditPolicy
+            algorithm = "epsilon_greedy" if kind == "bandit_eps" else "ucb1"
+            c = float(cfg.get("policy.bandit.c", 1.2)) if cfg is not None else 1.2
+            epsilon = float(cfg.get("policy.bandit.epsilon", 0.15)) if cfg is not None else 0.15
+            prior = str(cfg.get("policy.bandit.prior", "rule_table")) if cfg is not None else "rule_table"
+            return BanditPolicy(policy_cfg, algorithm=algorithm, c=c,
+                                epsilon=epsilon, prior=prior)
+        if kind == "q_learning":
+            from countershift.policy.qlearning import QLearningPolicy
+            if cfg is None:
+                return QLearningPolicy(policy_cfg)
+            return QLearningPolicy(
+                policy_cfg,
+                alpha=float(cfg.get("policy.qlearning.alpha", 0.25)),
+                gamma=float(cfg.get("policy.qlearning.gamma", 0.90)),
+                eps0=float(cfg.get("policy.qlearning.epsilon_start", 0.30)),
+                eps_min=float(cfg.get("policy.qlearning.epsilon_min", 0.05)),
+                eps_decay=float(cfg.get("policy.qlearning.epsilon_decay", 0.85)),
+            )
+        valid = sorted((*static_modes, "rule_based", "bandit_ucb", "bandit_eps", "q_learning"))
+        raise ValueError(f"unknown policy {kind!r}; valid kinds: {', '.join(valid)}")

@@ -38,7 +38,8 @@ STATISTICAL HONESTY
       spawn/bot variance and is the only way to see a small-but-real adaptation gain.
     * Never compare policies across different bot mixes.
 
-STATUS: STUB — definitions agreed, bodies pending.
+The metric functions below are deliberately small and dataframe-friendly so the same
+definitions are used by the sweep runner, notebooks, and report scripts.
 """
 
 from __future__ import annotations
@@ -48,37 +49,116 @@ import pandas as pd
 
 
 def boss_win_rate(df: pd.DataFrame) -> float:
-    raise NotImplementedError
+    if len(df) == 0:
+        return 0.0
+    return float((df["outcome"].astype(str) == "boss_win").mean())
+
+
+def player_win_rate(df: pd.DataFrame) -> float:
+    if len(df) == 0:
+        return 0.0
+    return float((df["outcome"].astype(str) == "player_win").mean())
+
+
+def timeout_rate(df: pd.DataFrame) -> float:
+    if len(df) == 0:
+        return 0.0
+    return float((df["outcome"].astype(str) == "draw").mean())
 
 
 def mean_duration(df: pd.DataFrame, exclude_timeouts: bool = True) -> float:
-    raise NotImplementedError
+    values = df
+    if exclude_timeouts and "outcome" in values:
+        values = values[values["outcome"].astype(str) != "draw"]
+    if len(values) == 0:
+        return 0.0
+    return float(values["duration"].mean())
 
 
 def damage_ratio(df: pd.DataFrame) -> float:
-    raise NotImplementedError
+    boss = float(df.get("boss_dmg", df.get("damage_dealt", pd.Series(dtype=float))).sum())
+    player = float(df.get("player_dmg", df.get("damage_taken", pd.Series(dtype=float))).sum())
+    return boss / player if player else float("inf") if boss else 0.0
 
 
 def adaptation_speed(df: pd.DataFrame) -> dict[str, float]:
     """Both the honest (exploration fraction) and intuitive (convergence step) forms."""
-    raise NotImplementedError
+    exploration = float(df.get("explore_rate", pd.Series([0.0])).mean())
+    convergence = float(df.get("converge_time", pd.Series([float("nan")])).dropna().mean())
+    return {"exploration_fraction": exploration, "convergence_step": convergence}
 
 
 def mode_entropy(df: pd.DataFrame) -> float:
     """Shannon entropy of the mode-time distribution. Needs per-fight mode_counts."""
-    raise NotImplementedError
+    import math
+    totals: dict[str, float] = {}
+    for value in df.get("mode_counts", []):
+        if isinstance(value, str):
+            import json
+            value = json.loads(value)
+        if isinstance(value, dict):
+            for mode, seconds in value.items():
+                totals[mode] = totals.get(mode, 0.0) + float(seconds)
+    total = sum(totals.values())
+    if total <= 0:
+        return 0.0
+    return float(-sum((v / total) * math.log(v / total) for v in totals.values() if v > 0))
 
 
 def bootstrap_ci(values: np.ndarray, n: int = 2000, ci: float = 0.95) -> tuple[float, float]:
-    raise NotImplementedError
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return (float("nan"), float("nan"))
+    rng = np.random.default_rng(0)
+    samples = rng.choice(values, size=(n, values.size), replace=True).mean(axis=1)
+    alpha = (1.0 - ci) / 2.0
+    return float(np.quantile(samples, alpha)), float(np.quantile(samples, 1.0 - alpha))
 
 
 def paired_delta(df: pd.DataFrame, static_policy: str, adaptive_policy: str,
                  metric: str = "boss_win_rate") -> dict[str, float]:
     """Same-seed paired difference + CI. The headline number of the project."""
-    raise NotImplementedError
+    keys = [key for key in ("bot", "seed") if key in df.columns]
+    if not keys:
+        raise ValueError("paired_delta requires bot and seed columns")
+    def values(frame: pd.DataFrame) -> pd.Series:
+        if metric in frame.columns:
+            return pd.to_numeric(frame[metric], errors="coerce")
+        outcomes = frame["outcome"].astype(str)
+        if metric == "boss_win_rate":
+            return (outcomes == "boss_win").astype(float)
+        if metric == "player_win_rate":
+            return (outcomes == "player_win").astype(float)
+        if metric == "timeout_rate":
+            return (outcomes == "draw").astype(float)
+        raise ValueError(f"metric {metric!r} is not present and has no row-level definition")
+
+    left = df[df["policy"] == static_policy].copy().set_index(keys)
+    right = df[df["policy"] == adaptive_policy].copy().set_index(keys)
+    left["_metric"] = values(left.reset_index()).to_numpy()
+    right["_metric"] = values(right.reset_index()).to_numpy()
+    joined = left[["_metric"]].join(right[["_metric"]], lsuffix="_static",
+                                    rsuffix="_adaptive", how="inner")
+    deltas = joined["_metric_adaptive"] - joined["_metric_static"]
+    lo, hi = bootstrap_ci(deltas.to_numpy())
+    return {"mean_delta": float(deltas.mean()) if len(deltas) else 0.0,
+            "ci_low": lo, "ci_high": hi, "pairs": float(len(deltas))}
 
 
 def summarize(df: pd.DataFrame) -> pd.DataFrame:
     """groupby(policy, bot) -> the table that goes in the report."""
-    raise NotImplementedError
+    columns = ["policy", "bot", "boss_win_rate", "player_win_rate", "timeout_rate",
+               "mean_duration", "damage_ratio", "n"]
+    if df.empty:
+        return pd.DataFrame(columns=columns)
+    rows = []
+    for (policy, bot), group in df.groupby(["policy", "bot"], dropna=False):
+        rows.append({"policy": policy, "bot": bot,
+                     "boss_win_rate": boss_win_rate(group),
+                     "player_win_rate": player_win_rate(group),
+                     "timeout_rate": timeout_rate(group),
+                     "mean_duration": mean_duration(group),
+                     "damage_ratio": damage_ratio(group),
+                     "n": len(group)})
+    return pd.DataFrame(rows)

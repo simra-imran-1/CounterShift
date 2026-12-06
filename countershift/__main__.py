@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="countershift",
         description="Adaptive boss fight — observe the player, classify the style, counter it.",
     )
-    p.add_argument("--config", default="configs/base.yaml", help="config YAML")
+    p.add_argument("--config", default="base", help="config name or YAML filename")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--headless", action="store_true", help="no window, fixed timestep")
 
@@ -94,7 +94,8 @@ def _cmd_play(args) -> int:
     from countershift.render.app import App
 
     cfg = load_config(args.config)
-    app = App(cfg, debug_policy=args.policy == "debug", seed=args.seed)
+    app = App(cfg, player_kind="human", debug_policy=args.policy == "debug",
+              policy=args.policy, seed=args.seed)
     result = app.run()
     if result is not None:
         print(f"\n  {result.outcome.value} after {result.duration:.1f}s\n")
@@ -107,7 +108,8 @@ def _cmd_watch(args) -> int:
     from countershift.render.app import App
 
     cfg = load_config(args.config)
-    app = App(cfg, debug_policy=True, seed=args.seed)
+    app = App(cfg, player_kind=args.bot, debug_policy=args.policy == "debug",
+              policy=args.policy, seed=args.seed)
     app.run()
     return 0
 
@@ -118,18 +120,40 @@ def _cmd_train(args) -> int:
 
 
 def _cmd_eval(args) -> int:
-    """TODO(build): SweepRunner(SweepSpec(...)).run() -> summary -> plots.build_all."""
-    raise NotImplementedError("countershift eval")
+    from countershift.core.config import load_config
+    from countershift.evaluation.harness import SweepRunner, SweepSpec
+    from countershift.evaluation.metrics import summarize
+    cfg = load_config(args.config)
+    spec = SweepSpec(
+        policies=list(args.policies or cfg.get("evaluation.policies", [])),
+        bots=list(args.bots or cfg.get("evaluation.bots", [])),
+        seeds=list(range(args.seeds)), workers=args.workers,
+        out_dir=str(cfg.get("evaluation.out_dir", "data/sweeps")),
+    )
+    print(summarize(SweepRunner(spec).run()).to_string(index=False))
+    return 0
 
 
 def _cmd_curve(args) -> int:
-    """TODO(build): LearningCurveRunner().run(...) -> reports/curve_<policy>_<bot>.png"""
-    raise NotImplementedError("countershift curve")
+    from countershift.evaluation.harness import LearningCurveRunner
+    frame = LearningCurveRunner().run(args.policy, args.bot, args.fights, args.seed)
+    print(frame.to_string(index=False))
+    return 0
 
 
 def _cmd_figures(args) -> int:
-    """TODO(build): load data/sweeps/<id>/index.csv -> plots.build_all."""
-    raise NotImplementedError("countershift figures")
+    from pathlib import Path
+    import pandas as pd
+    from countershift.evaluation.plots import build_all
+
+    sweep = Path("data/sweeps") / args.sweep
+    index = sweep / "index.csv"
+    if not index.exists():
+        raise FileNotFoundError(f"sweep index not found: {index}")
+    outputs = build_all(pd.read_csv(index), Path("reports/figures"))
+    for output in outputs:
+        print(output)
+    return 0
 
 
 def _cmd_replay(args) -> int:
@@ -138,8 +162,20 @@ def _cmd_replay(args) -> int:
 
 
 def _cmd_selftest(args) -> int:
-    """TODO(build): pytest -q, then a 5-fight smoke sweep asserting no aborts."""
-    raise NotImplementedError("countershift selftest")
+    import subprocess
+
+    tests = subprocess.run([sys.executable, "-m", "pytest", "-q"], check=False)
+    if tests.returncode != 0:
+        return tests.returncode
+    from countershift.evaluation.harness import SweepRunner, SweepSpec
+    frame = SweepRunner(SweepSpec(
+        policies=["rule_based"], bots=["random"], seeds=[0], workers=1,
+        out_dir="data/selftest",
+    )).run()
+    if frame.empty or (frame["outcome"].astype(str) == "aborted").any():
+        print("selftest smoke sweep contained an aborted fight", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

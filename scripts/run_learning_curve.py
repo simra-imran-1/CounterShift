@@ -17,7 +17,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main() -> int:
-    raise NotImplementedError("run_learning_curve: implement with evaluation/ (M10)")
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--policy", default="q_learning")
+    parser.add_argument("--bot", default="rusher")
+    parser.add_argument("--fights", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    from countershift.evaluation.harness import LearningCurveRunner
+    from countershift.evaluation.plots import fig_learn_curve
+    frame = LearningCurveRunner().run(args.policy, args.bot, args.fights, args.seed)
+    output = Path("reports") / f"curve_{args.policy}_{args.bot}.csv"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    curve = frame.copy()
+    curve["boss_win_rate"] = (curve["outcome"].astype(str) == "boss_win").astype(float)
+    figure = Path("reports") / f"curve_{args.policy}_{args.bot}.png"
+    fig_learn_curve(curve, figure)
+    print(output)
+    print(figure)
+    return 0
 
 
 if __name__ == "__main__":

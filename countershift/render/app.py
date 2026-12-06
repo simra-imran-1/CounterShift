@@ -31,9 +31,13 @@ import pygame
 
 from countershift.core.config import Config
 from countershift.core.events import Event, EventBus, EventKind
+from countershift.core.rng import Rng
 from countershift.core.types import BossMode, Outcome
 from countershift.entities.intent import Intent
 from countershift.play.fight import Fight
+from countershift.play.bots import BotFactory
+from countershift.play.ai_controller import AIController, FakeStyleSource
+from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
 from countershift.render.arena_view import ArenaView
 from countershift.render.fx import FxManager
 from countershift.render.hud import ARENA_X, TOP_BAND_H, Hud, HudConfig
@@ -46,12 +50,13 @@ class App:
 
     def __init__(self, cfg: Config, *, player_kind: str = "human",
                  debug_policy: bool = False, seed: int = 0,
-                 record: bool = False) -> None:
+                 record: bool = False, policy: str = "rule_based") -> None:
         self.cfg = cfg
         self.debug_policy = debug_policy
         self.seed = seed
         self.record = record
         self.player_kind = player_kind
+        self.policy_name = policy
 
         pygame.init()
         pygame.display.set_caption("CounterShift")
@@ -87,10 +92,29 @@ class App:
 
     # --- setup --------------------------------------------------------------
     def _new_fight(self) -> Fight:
+        player_controller = None
+        if self.player_kind != "human":
+            player_controller = BotFactory.build(
+                self.player_kind, Rng(self.seed, "app/bot"), self.cfg)
         fight = Fight(self.cfg, seed=self.seed, bus=self.bus,
                       player_kind=self.player_kind,
-                      policy="debug_cycle" if self.debug_policy else "manual")
+                      player_controller=player_controller,
+                      policy="debug_cycle" if self.debug_policy else self.policy_name)
         fight.on_step = self._on_step          # FX hook (simulation stays unaware)
+        if not self.debug_policy:
+            policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+            controller = AIController(
+                fight, policy,
+                PolicyGuard(GuardConfig.from_config(self.cfg)),
+                # The real telemetry/classifier source can be inserted here once its
+                # FeatureVector/StyleEstimate contract is finalized. UNKNOWN is the
+                # specified safe behavior during that integration gap.
+                FakeStyleSource([]), self.cfg,
+            )
+            fight.attach_ai(controller)
+            self.ai_controller = controller
+        else:
+            self.ai_controller = None
         return fight
 
     def _make_view(self) -> ArenaView:
@@ -325,6 +349,7 @@ class App:
         return dx * dx + dy * dy <= (r + self.fight.player.stats.radius) ** 2
 
     def _style(self):
-        """Placeholder until M3/M5: the game is honestly 'observing' right now."""
+        """Return the live controller style, or UNKNOWN before the classifier is wired."""
         from countershift.core.types import PlayerStyle
-        return PlayerStyle.UNKNOWN
+        return (self.ai_controller.last_style if self.ai_controller is not None
+                else PlayerStyle.UNKNOWN)

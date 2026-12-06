@@ -37,46 +37,142 @@ STATUS: STUB — figure list agreed, bodies pending.
 from __future__ import annotations
 
 from pathlib import Path
+import warnings
 
 import pandas as pd
 
 
+def _save(fig, out: Path) -> Path:  # noqa: ANN001
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=200, bbox_inches="tight")
+    import matplotlib.pyplot as plt
+    plt.close(fig)
+    return out
+
+
+def _plt():
+    import matplotlib.pyplot as plt
+    return plt
+
+
 def fig_heatmap_winrate(df: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    """Policy-by-bot win-rate heatmap."""
+    if "boss_win_rate" not in df.columns:
+        from countershift.evaluation.metrics import summarize
+        df = summarize(df)
+    return _fig_heatmap_winrate(df, out)
+
+
+def _fig_heatmap_winrate(df: pd.DataFrame, out: Path) -> Path:
+    plt = _plt()
+    table = df.pivot_table(index="policy", columns="bot", values="boss_win_rate", aggfunc="mean")
+    fig, ax = plt.subplots(figsize=(8, 5))
+    image = ax.imshow(table.fillna(0).to_numpy(), vmin=0, vmax=1, aspect="auto", cmap="viridis")
+    ax.set(xticks=range(len(table.columns)), xticklabels=table.columns,
+           yticks=range(len(table.index)), yticklabels=table.index,
+           title="Boss win rate", xlabel="Bot", ylabel="Policy")
+    ax.grid(False)
+    fig.colorbar(image, ax=ax, label="win rate")
+    return _save(fig, out)
 
 
 def fig_learn_curve(df: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    for policy, group in df.groupby("policy"):
+        x = group.get("fight_idx", group.index)
+        ax.plot(x, group["boss_win_rate"].rolling(5, min_periods=1).mean(), label=policy)
+    ax.set(title="Learning curve", xlabel="Fight", ylabel="Boss win rate"); ax.grid(alpha=.15); ax.legend()
+    return _save(fig, out)
 
 
 def fig_adapt_speed(df: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    column = "converge_time" if "converge_time" in df else "duration"
+    df.boxplot(column=column, by="policy", ax=ax, rot=30)
+    ax.set_title("Adaptation speed"); fig.suptitle(""); ax.set_ylabel("seconds")
+    return _save(fig, out)
 
 
 def fig_mode_usage(df: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    if "mode_counts" in df:
+        rows = []
+        import json
+        for _, row in df.iterrows():
+            value = row["mode_counts"]
+            value = json.loads(value) if isinstance(value, str) else value
+            for mode, seconds in (value or {}).items():
+                rows.append({"policy": row["policy"], "mode": mode, "seconds": seconds})
+        if rows:
+            pd.DataFrame(rows).groupby(["policy", "mode"])["seconds"].mean().unstack(fill_value=0).plot.bar(stacked=True, ax=ax)
+    ax.set(title="Mode usage", ylabel="seconds"); ax.legend(title="mode")
+    return _save(fig, out)
 
 
 def fig_qtable_heatmap(state: dict, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    frame = state if isinstance(state, pd.DataFrame) else pd.DataFrame(state)
+    if {"style", "phase", "mode", "q"} <= set(frame.columns):
+        pivot = frame.assign(state=frame["style"].astype(str) + ":" + frame["phase"].astype(str)).pivot(index="state", columns="mode", values="q")
+        image = ax.imshow(pivot.fillna(0), aspect="auto", cmap="coolwarm")
+        ax.set(xticks=range(len(pivot.columns)), xticklabels=pivot.columns,
+               yticks=range(len(pivot.index)), yticklabels=pivot.index, title="Q-table")
+        fig.colorbar(image, ax=ax, label="Q value")
+    return _save(fig, out)
 
 
 def fig_bandit_bars(state: dict, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    frame = state if isinstance(state, pd.DataFrame) else pd.DataFrame(state)
+    if {"style", "mode", "mean"} <= set(frame.columns):
+        frame.pivot(index="style", columns="mode", values="mean").plot.bar(ax=ax)
+    ax.set(title="Bandit mean reward", ylabel="reward"); ax.grid(axis="y", alpha=.15)
+    return _save(fig, out)
 
 
 def fig_duration_pacing(df: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    df.boxplot(column="duration", by="policy", ax=ax, rot=30)
+    ax.set_title("Fight duration"); fig.suptitle(""); ax.set_ylabel("seconds")
+    return _save(fig, out)
 
 
 def fig_classifier(eval_report: dict, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    values = eval_report.get("f1", eval_report.get("macro_f1", 0.0))
+    ax.bar(["macro F1"], [values]); ax.set_ylim(0, 1); ax.set_title("Classifier evaluation")
+    return _save(fig, out)
 
 
 def fig_robustness(curve: pd.DataFrame, out: Path) -> Path:
-    raise NotImplementedError
+    plt = _plt(); fig, ax = plt.subplots(figsize=(8, 5))
+    x = curve.get("noise", curve.index); y = curve.get("accuracy", curve.iloc[:, -1])
+    ax.plot(x, y, marker="o"); ax.set(title="Classifier robustness", xlabel="noise", ylabel="accuracy"); ax.grid(alpha=.15)
+    return _save(fig, out)
 
 
 def build_all(index_df: pd.DataFrame, out_dir: Path) -> list[Path]:
     """Generate the full figure set. Used by ``scripts/run_eval.py``."""
-    raise NotImplementedError
+    out_dir.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    if {"policy", "bot", "outcome"} <= set(index_df.columns):
+        outputs.append(fig_heatmap_winrate(index_df, out_dir / "fig_01_heatmap_winrate.png"))
+    else:
+        warnings.warn("skipping win-rate heatmap: policy/bot/outcome columns are missing")
+    if "fight_idx" in index_df.columns and "outcome" in index_df.columns:
+        curve = index_df.copy()
+        curve["boss_win_rate"] = (curve["outcome"].astype(str) == "boss_win").astype(float)
+        outputs.append(fig_learn_curve(curve, out_dir / "fig_02_learn_curve.png"))
+    if "duration" in index_df.columns and "policy" in index_df.columns:
+        outputs.append(fig_duration_pacing(index_df, out_dir / "fig_07_duration_pacing.png"))
+    else:
+        warnings.warn("skipping duration figure: duration/policy columns are missing")
+    if "mode_counts" in index_df.columns and "policy" in index_df.columns:
+        outputs.append(fig_mode_usage(index_df, out_dir / "fig_04_mode_usage.png"))
+    else:
+        warnings.warn("skipping mode-usage figure: mode_counts/policy columns are missing")
+    if "converge_time" in index_df.columns or "explore_rate" in index_df.columns:
+        outputs.append(fig_adapt_speed(index_df, out_dir / "fig_03_adapt_speed.png"))
+    else:
+        warnings.warn("skipping adaptation-speed figure: convergence data is missing")
+    return outputs

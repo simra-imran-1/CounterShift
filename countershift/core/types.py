@@ -145,3 +145,4 @@ class Decision:
     reason: str                # human-readable, shown in HUD + logs
     player_style: PlayerStyle  # what it believed when it decided
     policy_name: str           # "rule_based" | "bandit_ucb" | "q_learning" ...
+    exploratory: bool = False

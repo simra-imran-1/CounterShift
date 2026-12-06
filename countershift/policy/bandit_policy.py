@@ -36,12 +36,19 @@ CONFOUND TO GUARD AGAINST
     so a table learned vs. the rusher bot can be actively bad vs. a human. Mitigation:
     train on a mixture of archetypes with jitter and validate on held-out archetypes.
 
-STATUS: STUB — formulation agreed, bodies pending.
+The table and policy are self-contained so they can be tested with scripted styles
+before the live telemetry/classifier pipeline is available.
 """
 
 from __future__ import annotations
 
+import json
+import math
+from pathlib import Path
+
 from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot
+from countershift.core.rng import Rng
+from countershift.policy.rule_policy import COUNTER_TABLE
 from countershift.policy.base import IntervalReport, PolicyConfig
 from countershift.telemetry.features import FeatureVector
 
@@ -61,10 +68,44 @@ class BanditTable:
         self.means: dict[tuple[PlayerStyle, BossMode], float] = {}
 
     def q(self, style: PlayerStyle, mode: BossMode) -> float:
-        raise NotImplementedError
+        return float(self.means.get((style, mode), 0.0))
+
+    def n(self, style: PlayerStyle, mode: BossMode) -> int:
+        return int(self.counts.get((style, mode), 0))
+
+    def n_total(self, style: PlayerStyle) -> int:
+        return sum(self.n(style, mode) for mode in BossMode if mode != BossMode.REPOSITION)
 
     def update(self, style: PlayerStyle, mode: BossMode, reward: float) -> None:
-        raise NotImplementedError
+        key = (style, mode)
+        count = self.counts.get(key, 0) + 1
+        old = self.means.get(key, 0.0)
+        self.counts[key] = count
+        self.means[key] = old + (float(reward) - old) / count
+
+    def to_json(self) -> dict:
+        return {"counts": {f"{s.value}|{m.value}": n for (s, m), n in self.counts.items()},
+                "means": {f"{s.value}|{m.value}": q for (s, m), q in self.means.items()}}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "BanditTable":
+        table = cls()
+        for key, value in data.get("counts", {}).items():
+            style, mode = key.split("|", 1)
+            table.counts[(PlayerStyle(style), BossMode(mode))] = int(value)
+        for key, value in data.get("means", {}).items():
+            style, mode = key.split("|", 1)
+            table.means[(PlayerStyle(style), BossMode(mode))] = float(value)
+        return table
+
+    def as_frame(self):
+        import pandas as pd
+        rows = []
+        for style in PlayerStyle:
+            for mode in BossMode:
+                rows.append({"style": style.value, "mode": mode.value,
+                             "count": self.n(style, mode), "mean": self.q(style, mode)})
+        return pd.DataFrame(rows)
 
 
 class BanditPolicy:
@@ -79,16 +120,35 @@ class BanditPolicy:
                  c: float = 1.2, epsilon: float = 0.15, prior: str = "rule_table") -> None:
         self.cfg = cfg or PolicyConfig()
         self.algorithm = algorithm
+        self.name = "bandit_eps" if algorithm in {"epsilon", "epsilon_greedy"} else "bandit_ucb"
         self.c = c
         self.epsilon = epsilon
         self.prior = prior
         self.table = BanditTable()
+        self.rng = Rng(0, "policy/bandit")
+        self._last_decision_t = float("-inf")
+        self._explorations = 0
+        self._fight_decisions = 0
+        self._last: tuple[PlayerStyle, BossMode] | None = None
 
     def reset(self, fight_seed: int) -> None:
-        raise NotImplementedError
+        self.rng = Rng(fight_seed, "policy/bandit")
+        self._last_decision_t = float("-inf")
+        self._explorations = 0
+        self._fight_decisions = 0
+        self._last = None
+        if self.prior == "rule_table" and not self.table.counts:
+            for style in PlayerStyle:
+                if style == PlayerStyle.UNKNOWN:
+                    continue
+                for mode in BossMode:
+                    if mode == BossMode.REPOSITION:
+                        continue
+                    self.table.update(style, mode, 1.0 if mode == COUNTER_TABLE[style] else 0.0)
 
     def decide(self, world: WorldSnapshot, features: FeatureVector,
-               style: PlayerStyle, now: float) -> Decision | None:
+               style: PlayerStyle, now: float,
+               available: list[BossMode] | None = None) -> Decision | None:
         """Pick an arm for ``style``; log whether the choice was exploration.
 
         TODO(build):
@@ -96,17 +156,56 @@ class BanditPolicy:
             * if exploring, reason="explore (eps=0.15)" and emit EXPLORATION event
             * respect explore_cap_per_fight
         """
-        raise NotImplementedError("BanditPolicy.decide")
+        if now - self._last_decision_t < self.cfg.decision_interval:
+            return None
+        self._last_decision_t = now
+        available = [m for m in (list(BossMode) if available is None else available)
+                     if m != BossMode.REPOSITION]
+        if not available:
+            return None
+        explore = False
+        if style == PlayerStyle.UNKNOWN:
+            target = COUNTER_TABLE[style]
+        elif self.algorithm in {"epsilon", "epsilon_greedy"} and self.rng.chance(self.epsilon):
+            target = self.rng.choice(available)
+            explore = True
+        else:
+            total = max(1, self.table.n_total(style))
+            scores = {}
+            for mode in available:
+                count = self.table.n(style, mode)
+                bonus = self.c * math.sqrt(math.log(total + 1) / count) if count else float("inf")
+                scores[mode] = self.table.q(style, mode) + bonus
+            target = max(available, key=lambda mode: (scores[mode], -list(BossMode).index(mode)))
+            explore = target not in {max(available, key=lambda m: self.table.q(style, m))}
+        cap = self.cfg.explore_cap_per_fight * max(self._fight_decisions + 1, 1)
+        if explore and self._explorations >= cap:
+            target = max(available, key=lambda mode: self.table.q(style, mode))
+            explore = False
+        self._fight_decisions += 1
+        if explore:
+            self._explorations += 1
+        self._last = (style, target)
+        reason = f"{'explore' if explore else 'bandit'}: {style.value} -> {target.value}"
+        return Decision(target, 1.0, reason, style, self.name, exploratory=explore)
 
     def observe(self, report: IntervalReport) -> None:
-        raise NotImplementedError
+        if self._last is not None and self._last[0] != PlayerStyle.UNKNOWN:
+            self.table.update(*self._last, report.reward(self.cfg.weights))
 
     def snapshot_state(self) -> dict:
-        raise NotImplementedError
+        return {"algorithm": self.algorithm, "table": self.table.to_json(),
+                "explorations": self._explorations}
 
     # --- persistence --------------------------------------------------------
     def save(self, path: str) -> None:
-        raise NotImplementedError
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"schema": "1.1.0", **self.snapshot_state()}, indent=2),
+                          encoding="utf-8")
 
     def load(self, path: str, *, read_only: bool = False) -> None:
-        raise NotImplementedError
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if data.get("schema") != "1.1.0":
+            raise ValueError("bandit artifact feature schema mismatch")
+        self.table = BanditTable.from_json(data.get("table", data))

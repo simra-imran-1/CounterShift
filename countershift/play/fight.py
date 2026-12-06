@@ -135,6 +135,11 @@ class Fight:
         self._mode_time: dict[str, float] = {}
         self._emit(Event(EventKind.FIGHT_START, 0.0, {"boss": self.boss.stats.name}))
 
+    def attach_ai(self, controller) -> None:  # noqa: ANN001
+        """Attach the adaptation controller without changing the simulation loop."""
+        self.on_ai_tick = controller.on_ai_tick
+        self.policy = controller.policy.name
+
     # --- setup --------------------------------------------------------------
     def _spawn_point(self, which: str, fx: float, fy: float) -> Vec2:
         spawn = self.cfg.get(f"arena.spawn.{which}", [fx, fy]) or [fx, fy]
