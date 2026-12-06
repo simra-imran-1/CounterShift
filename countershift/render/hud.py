@@ -126,7 +126,7 @@ class Hud:
              ai_state: dict | None = None) -> None:
         ai_state = ai_state or {}
         self._draw_top_band(surface, snap, ai_state)
-        self._draw_bottom_band(surface, snap)
+        self._draw_bottom_band(surface, snap, ai_state)
 
     # --- top: boss ----------------------------------------------------------
     def _draw_top_band(self, surface: pygame.Surface, snap: WorldSnapshot,
@@ -180,7 +180,8 @@ class Hud:
                        PALETTE.text, anchor="center")
 
     # --- bottom: player -----------------------------------------------------
-    def _draw_bottom_band(self, surface: pygame.Surface, snap: WorldSnapshot) -> None:
+    def _draw_bottom_band(self, surface: pygame.Surface, snap: WorldSnapshot,
+                          ai_state: dict) -> None:
         top = self.height - BOTTOM_BAND_H
         band = pygame.Rect(0, top, self.width, BOTTOM_BAND_H)
         self._band(surface, band, PALETTE.panel, PALETTE.panel_edge)
@@ -222,12 +223,19 @@ class Hud:
 
         # AI panel sits in the bottom band, left, where it reads as part of the player's row
         if self.cfg.show_ai_panel:
-            self._draw_style_line(surface, top)
+            self._draw_style_line(surface, top, ai_state)
 
-    def _draw_style_line(self, surface: pygame.Surface, top: int) -> None:
-        style: PlayerStyle = PlayerStyle.UNKNOWN
+    def _draw_style_line(self, surface: pygame.Surface, top: int,
+                         ai_state: dict) -> None:
+        style = ai_state.get("style", PlayerStyle.UNKNOWN)
+        if not isinstance(style, PlayerStyle):
+            try:
+                style = PlayerStyle(style)
+            except ValueError:
+                style = PlayerStyle.UNKNOWN
         color = STYLE_COLORS.get(style, PALETTE.style_unknown)
-        label = "watching how you play…"
+        label = ("watching how you play…" if style == PlayerStyle.UNKNOWN
+                 else style.value.replace("_", " ").upper())
         self._text(surface, "STYLE", (24, top + 70), self.font_small, PALETTE.text_faint)
         self._text(surface, label, (88, top + 68), self.font_body, color)
 

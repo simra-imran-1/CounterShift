@@ -20,8 +20,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from countershift.core.config import load_config  # noqa: E402
+from countershift.core.events import EventBus  # noqa: E402
 from countershift.entities.intent import Intent  # noqa: E402
+from countershift.play.ai_controller import AIController, FakeStyleSource  # noqa: E402
 from countershift.play.fight import Fight  # noqa: E402
+from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard  # noqa: E402
 from countershift.utils.geometry import normalize  # noqa: E402
 
 BAR = "█"
@@ -56,12 +59,20 @@ def main() -> int:
     ap.add_argument("--config", default="base")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--idle", action="store_true", help="stand still and take it")
+    ap.add_argument("--policy", default="rule_based")
     ap.add_argument("--verbose", action="store_true", help="print every tick of a decision")
     ap.add_argument("--seconds", type=float, default=90.0)
     args = ap.parse_args()
 
     cfg = load_config(args.config)
-    fight = Fight(cfg, seed=args.seed, max_seconds=args.seconds)
+    fight = Fight(cfg, seed=args.seed, bus=EventBus(), policy=args.policy,
+                  max_seconds=args.seconds)
+    policy = PolicyFactory.build(args.policy, cfg, seed=args.seed)
+    controller = AIController(
+        fight, policy, PolicyGuard(GuardConfig.from_config(cfg)),
+        FakeStyleSource([]), cfg,
+    )
+    fight.attach_ai(controller)
 
     print(f"\n  {cfg.get('boss.name')}   seed={args.seed}   "
           f"policy={'idle dummy' if args.idle else 'scripted player'}")
