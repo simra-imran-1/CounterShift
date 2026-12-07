@@ -1,0 +1,2 @@
+policy:
+  kind: q_learning

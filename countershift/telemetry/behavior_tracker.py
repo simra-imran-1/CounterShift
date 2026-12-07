@@ -19,6 +19,7 @@ from countershift.core.events import Event, EventBus, EventKind
 from countershift.core.types import WorldSnapshot
 from countershift.telemetry.features import FeatureVector
 from countershift.telemetry.window import FeatureExtractor, SlidingWindow
+from countershift.telemetry.window import Sample
 
 
 class BehaviorTracker:
@@ -43,24 +44,68 @@ class BehaviorTracker:
     """
 
     def __init__(self, bus: EventBus, sample_hz: float = 20.0,
-                 window_seconds: float = 6.0) -> None:
+                 window_seconds: float = 6.0, params=None) -> None:
         self.bus = bus
-        self.window = SlidingWindow(capacity=int(sample_hz * window_seconds))
-        self.extractor = FeatureExtractor(self.window)
+        self.sample_hz = sample_hz
+        self.sample_period = 1.0 / sample_hz
+        self.window = SlidingWindow(capacity=int(sample_hz * window_seconds), sample_hz=sample_hz)
+        self.extractor = FeatureExtractor(self.window, params)
+        self._accumulator = 0.0
+        self._pending_attacks = 0
+        self._pending_dodges = 0
+        self._pending_damage = 0.0
+        self._last_snapshot = None
+        for kind in (EventKind.PLAYER_ATTACK, EventKind.PLAYER_DODGE, EventKind.PLAYER_DAMAGED,
+                     EventKind.BOSS_ATTACK):
+            bus.subscribe(kind, self.on_event)
 
     def on_event(self, ev: Event) -> None:
-        raise NotImplementedError("BehaviorTracker.on_event")
+        if ev.kind == EventKind.PLAYER_ATTACK:
+            self._pending_attacks += 1
+        elif ev.kind == EventKind.PLAYER_DODGE:
+            self._pending_dodges += 1
+        elif ev.kind == EventKind.PLAYER_DAMAGED:
+            self._pending_damage += float(ev.data.get("amount", 0.0))
 
     def tick(self, snapshot: WorldSnapshot, dt: float) -> None:
-        raise NotImplementedError("BehaviorTracker.tick")
+        self._accumulator += dt
+        previous = self._last_snapshot
+        self._last_snapshot = snapshot
+        while self._accumulator >= self.sample_period:
+            self._accumulator -= self.sample_period
+            px, py = snapshot.player.pos
+            bx, by = snapshot.boss.pos
+            dx, dy = px - bx, py - by
+            distance = (dx * dx + dy * dy) ** 0.5
+            speed = (snapshot.player.vel[0] ** 2 + snapshot.player.vel[1] ** 2) ** 0.5
+            radial = 0.0
+            if distance > 1e-6:
+                radial = (snapshot.player.vel[0] * dx + snapshot.player.vel[1] * dy) / distance
+            dodges = self._pending_dodges
+            if previous is not None and not previous.player.is_dodging and snapshot.player.is_dodging:
+                dodges += 1
+            self.window.push(Sample(snapshot.t, distance, speed, self._pending_attacks, dodges,
+                                    self._pending_damage, snapshot.boss.telegraph_active, radial))
+            self._pending_attacks = self._pending_dodges = 0
+            self._pending_damage = 0.0
 
     def features(self, now: float) -> FeatureVector | None:
-        raise NotImplementedError
+        features = self.extractor.extract(now)
+        return features if features.is_ready(self.extractor.params.min_samples_ready) else None
 
     def reset(self) -> None:
-        raise NotImplementedError
+        self.window.clear()
+        self._accumulator = 0.0
+        self._pending_attacks = self._pending_dodges = 0
+        self._pending_damage = 0.0
+        self._last_snapshot = None
 
     # --- debugging aid for the HUD -----------------------------------------
     def latest_counts(self) -> dict[str, float]:
         """Handy raw numbers for the debug overlay (attacks/s, dodges/s, distance)."""
-        raise NotImplementedError
+        features = self.features(self.window.rows()[-1].t if len(self.window) else 0.0)
+        if features is None:
+            return {"attacks": 0.0, "dodges": 0.0, "distance": 0.0}
+        return {"attacks": features.values["attack_rate"],
+                "dodges": features.values["dodge_rate"],
+                "distance": features.values["avg_distance"]}

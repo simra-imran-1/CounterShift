@@ -1,0 +1,5 @@
+policy:
+  kind: rule_based
+  decision_interval: 1.0
+evaluation:
+  seeds: 20

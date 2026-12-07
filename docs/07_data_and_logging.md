@@ -3,6 +3,10 @@
 **Status:** skeleton (v0.1) · The on-disk contract. Write analysis code against this,
 not against whatever the logger happens to emit.
 
+Implementation note: the corpus additionally records bot kind, ambiguity, blend weight,
+and raw window provenance. Parquet falls back to CSV when `pyarrow` is unavailable, and
+the training view exposes only the ten feature columns to prevent leakage.
+
 ---
 
 ## 1. Why the schema lives in a doc

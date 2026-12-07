@@ -84,15 +84,23 @@ class FeatureVector:
 
     def as_ordered(self) -> list[float]:
         """Values in ``FEATURE_NAMES`` order — the only form a model may consume."""
-        raise NotImplementedError("FeatureVector.as_ordered")
+        return [float(self.values[name]) for name in FEATURE_NAMES]
 
     def is_ready(self, min_samples: int = 20) -> bool:
         """False during warm-up; the classifier must return UNKNOWN until ready."""
-        raise NotImplementedError
+        return self.samples >= min_samples
 
     def to_row(self) -> dict[str, float | int | str]:
         """Flat dict for the CSV/Parquet corpus."""
-        raise NotImplementedError
+        row: dict[str, float | int | str] = {
+            "t": float(self.window_end),
+            "window_start": float(self.window_start),
+            "window_end": float(self.window_end),
+            "samples": int(self.samples),
+        }
+        row.update({name: float(self.values[name]) for name in FEATURE_NAMES})
+        row["schema_version"] = self.schema_version
+        return row
 
 
 @dataclass
@@ -110,10 +118,54 @@ class Normaliser:
     std: dict[str, float] = field(default_factory=dict)
 
     def fit(self, rows: list[dict[str, float]]) -> None:
-        raise NotImplementedError
+        if not rows:
+            raise ValueError("cannot fit a normaliser on empty data")
+        for name in FEATURE_NAMES:
+            vals = [float(row[name]) for row in rows]
+            mean = sum(vals) / len(vals)
+            variance = sum((value - mean) ** 2 for value in vals) / len(vals)
+            self.mean[name] = mean
+            self.std[name] = max(variance ** 0.5, 1e-6)
 
     def transform(self, features: FeatureVector) -> list[float]:
-        raise NotImplementedError
+        if set(self.mean) != set(FEATURE_NAMES) or set(self.std) != set(FEATURE_NAMES):
+            raise RuntimeError("normaliser has not been fitted")
+        return [
+            max(-3.0, min(3.0, (value - self.mean[name]) / self.std[name]))
+            for name, value in zip(FEATURE_NAMES, features.as_ordered())
+        ]
+
+    def fit_array(self, values) -> None:
+        import numpy as np
+        array = np.asarray(values, dtype=float)
+        if array.ndim != 2 or array.shape[1] != len(FEATURE_NAMES):
+            raise ValueError("expected an array with one column per feature")
+        self.mean = {name: float(array[:, i].mean()) for i, name in enumerate(FEATURE_NAMES)}
+        self.std = {name: max(float(array[:, i].std()), 1e-6) for i, name in enumerate(FEATURE_NAMES)}
+
+    def transform_array(self, values):
+        import numpy as np
+        if not self.mean or not self.std: raise RuntimeError("normaliser has not been fitted")
+        array = np.asarray(values, dtype=float)
+        mean_values = np.array([self.mean[name] for name in FEATURE_NAMES])
+        std_values = np.array([self.std[name] for name in FEATURE_NAMES])
+        return np.clip((array - mean_values) / std_values, -3.0, 3.0)
+
+    def save(self, path) -> None:
+        import json
+        from pathlib import Path
+        Path(path).write_text(json.dumps({"kind": self.kind, "schema_version": FEATURE_SCHEMA_VERSION,
+                                          "feature_names": list(FEATURE_NAMES), "mean": self.mean,
+                                          "std": self.std}, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path):
+        import json
+        from countershift.persistence.store import SchemaMismatch
+        data = json.loads(open(path, encoding="utf-8").read())
+        if data.get("schema_version") != FEATURE_SCHEMA_VERSION or tuple(data.get("feature_names", ())) != FEATURE_NAMES:
+            raise SchemaMismatch("feature schema mismatch")
+        return cls(data.get("kind", "zscore"), data["mean"], data["std"])
 
 
 # --------------------------------------------------------------------------- #
@@ -133,3 +185,19 @@ class FeatureParams:
     telegraph_reaction_window: float = 0.35
     hit_and_run_retreat_window: float = 0.80
     min_samples_ready: int = 20          # ~1 s of window at 20 Hz
+    retreat_min_speed: float = 60.0
+
+    @classmethod
+    def from_config(cls, cfg):
+        if hasattr(cfg, "get"):
+            telemetry = cfg.section("telemetry") if hasattr(cfg, "section") else cfg.get("telemetry", cfg)
+            get = telemetry.get
+        else:
+            telemetry = cfg.get("telemetry", cfg)
+            get = telemetry.get
+        return cls(window_seconds=float(get("window_seconds", 6.0)), sample_hz=float(get("sample_hz", 20.0)),
+                   idle_speed_eps=float(get("idle_speed_eps", 25.0)),
+                   telegraph_reaction_window=float(get("telegraph_reaction_window", .35)),
+                   hit_and_run_retreat_window=float(get("hit_and_run_retreat_window", .8)),
+                   min_samples_ready=int(get("min_samples_ready", 20)),
+                   retreat_min_speed=float(get("retreat_min_speed", 60.0)))

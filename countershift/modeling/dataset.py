@@ -32,6 +32,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+from countershift.telemetry.features import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
+
+ARCHETYPE_TO_STYLE = {"berserker": "aggressive", "turtle": "defensive", "opportunist": "hit_and_run",
+                      "balanced": "unknown", "random": "unknown", "noisy_human": "unknown"}
+CORPUS_COLUMNS = ("fight_id", "seed", "bot_kind", "archetype", "style_label", "label_ambiguous",
+                  "alpha", "boss_policy", "t_window", *FEATURE_NAMES)
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,9 @@ class CorpusSpec:
     boss_policies: tuple[str, ...] = ("static_chase", "static_ranged", "static_shield",
                                      "static_slam", "adaptive_rule", "adaptive_bandit")
     jitter: bool = True
+    warmup_exclude_seconds: float = 4.0
+    classify_interval: float = 0.5
+    min_windows_per_fight: int = 4
 
 
 class CorpusBuilder:
@@ -57,14 +66,70 @@ class CorpusBuilder:
         * ``split_by_fight(df, test_frac=0.25)`` -> (train, test) with NO fight overlap
     """
 
-    def build(self, spec: CorpusSpec) -> pd.DataFrame:
-        raise NotImplementedError("CorpusBuilder.build")
+    def build(self, spec: CorpusSpec, runner=None) -> pd.DataFrame:
+        if runner is None: raise ValueError("CorpusBuilder.build requires a runner from play.corpus")
+        rows = []
+        for i in range(spec.n_fights): rows.extend(runner.run_fight(spec, i))
+        frame = pd.DataFrame(rows, columns=CORPUS_COLUMNS)
+        return frame
 
     @staticmethod
     def split_by_fight(df: pd.DataFrame, test_frac: float = 0.25,
                        seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
-        raise NotImplementedError
+        if df.empty: return df.copy(), df.copy()
+        groups = df.groupby("fight_id", sort=True)["style_label"].first().reset_index()
+        rng = __import__("numpy").random.default_rng(seed)
+        train_ids, test_ids = [], []
+        for style, group in groups.groupby("style_label"):
+            ids = group.fight_id.to_numpy().copy(); rng.shuffle(ids)
+            cut = max(1, min(len(ids)-1, round(len(ids) * (1-test_frac)))) if len(ids) > 1 else len(ids)
+            train_ids.extend(ids[:cut]); test_ids.extend(ids[cut:])
+        train = df[df.fight_id.isin(train_ids)].copy(); test = df[df.fight_id.isin(test_ids)].copy()
+        assert set(train.fight_id).isdisjoint(set(test.fight_id))
+        return train.reset_index(drop=True), test.reset_index(drop=True)
 
     @staticmethod
     def load(path: Path) -> pd.DataFrame:
-        raise NotImplementedError
+        if path.suffix.lower() == ".parquet": return pd.read_parquet(path)
+        return pd.read_csv(path)
+
+    @staticmethod
+    def from_logs(root: Path) -> pd.DataFrame:
+        import json
+        rows=[]
+        for samples in root.rglob("samples.csv"):
+            manifest=samples.parent/"manifest.json"; meta=json.loads(manifest.read_text()) if manifest.exists() else {}
+            frame=pd.read_csv(samples)
+            for _, value in frame.iterrows():
+                row={"fight_id":meta.get("fight_id",samples.parent.name),"seed":meta.get("seed",0),"bot_kind":meta.get("player_kind","human"),"archetype":meta.get("archetype","balanced"),"style_label":meta.get("style_true","unknown") or "unknown","label_ambiguous":not bool(meta.get("style_true")),"alpha":meta.get("alpha",0.0),"boss_policy":meta.get("policy", "unknown"),"t_window":value.get("t",0.0)}
+                row.update({name: value.get(name,0.0) for name in FEATURE_NAMES}); rows.append(row)
+        return pd.DataFrame(rows,columns=CORPUS_COLUMNS)
+
+    @staticmethod
+    def write(df: pd.DataFrame, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if path.suffix.lower() == ".parquet": df.to_parquet(path, index=False)
+            else: df.to_csv(path, index=False)
+        except ImportError:
+            fallback = path.with_suffix(".csv"); df.to_csv(fallback, index=False); return fallback
+        return path
+
+    @staticmethod
+    def training_view(df):
+        clean = df[~df.get("label_ambiguous", False)].copy()
+        return clean[list(FEATURE_NAMES)], clean["style_label"].to_numpy(), clean["fight_id"].to_numpy()
+
+    @staticmethod
+    def class_balance(df): return df["style_label"].value_counts().to_dict()
+
+    @staticmethod
+    def evaluation_slices(df):
+        return {"clean_bots": df[~df.label_ambiguous], "blended": df[df.bot_kind == "blended"],
+                "noisy_human": df[df.bot_kind == "noisy_human"], "random": df[df.bot_kind == "random"]}
+
+    @staticmethod
+    def group_kfold(df, n_splits=5, seed=0):
+        from sklearn.model_selection import GroupKFold
+        groups=df["fight_id"].to_numpy(); splitter=GroupKFold(n_splits=n_splits)
+        return list(splitter.split(df, groups=groups))

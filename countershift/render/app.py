@@ -34,6 +34,7 @@ from countershift.core.events import Event, EventBus, EventKind
 from countershift.core.types import BossMode, Outcome
 from countershift.entities.intent import Intent
 from countershift.play.fight import Fight
+from countershift.play.observation import Observation
 from countershift.render.arena_view import ArenaView
 from countershift.render.fx import FxManager
 from countershift.render.hud import ARENA_X, TOP_BAND_H, Hud, HudConfig
@@ -91,6 +92,8 @@ class App:
                       player_kind=self.player_kind,
                       policy="debug_cycle" if self.debug_policy else "manual")
         fight.on_step = self._on_step          # FX hook (simulation stays unaware)
+        self.observation = Observation(self.cfg, bus=self.bus)
+        self.observation.attach(fight)
         return fight
 
     def _make_view(self) -> ArenaView:
@@ -253,7 +256,7 @@ class App:
         self.logical.blit(scaled, (0, 0))
 
         # HUD draws in logical space, unshaken — the interface must never wobble
-        self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": 0.0})
+        self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": self.observation.confidence})
         self._draw_callout(snap)
 
         if self.result is not None:
@@ -325,6 +328,4 @@ class App:
         return dx * dx + dy * dy <= (r + self.fight.player.stats.radius) ** 2
 
     def _style(self):
-        """Placeholder until M3/M5: the game is honestly 'observing' right now."""
-        from countershift.core.types import PlayerStyle
-        return PlayerStyle.UNKNOWN
+        return self.observation.style

@@ -12,13 +12,20 @@ HIT_AND_RUN is under ~15% of rows, raise blend_max or the model will ignore it.
 from __future__ import annotations
 
 import sys
+import argparse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main() -> int:
-    raise NotImplementedError("make_corpus: implement with modeling/dataset.py (M7)")
+    from countershift.core.config import load_config
+    from countershift.modeling.dataset import CorpusBuilder, CorpusSpec
+    from countershift.play.corpus import SimulatedCorpusRunner
+    parser = argparse.ArgumentParser(); parser.add_argument("--fights", type=int, default=400); parser.add_argument("--seed", type=int, default=0); parser.add_argument("--out", default="assets/data")
+    args = parser.parse_args(); cfg = load_config(); spec = CorpusSpec(seed=args.seed, n_fights=args.fights)
+    frame = CorpusBuilder().build(spec, SimulatedCorpusRunner(cfg)); out = Path(args.out) / "corpus_v1.1.0.csv"; CorpusBuilder.write(frame, out)
+    print(frame["style_label"].value_counts().to_string()); return 0
 
 
 if __name__ == "__main__":

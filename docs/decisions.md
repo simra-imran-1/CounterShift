@@ -129,7 +129,7 @@ edit, not a quiet drift.
   on a person.
 - **Where it lives:** `play/bots.py`, `modeling/dataset.py`, `docs/04` §7.
 
-### D0d · Twelve features, not four
+### D0d · Ten features, not four
 - **Status:** DECIDED · **Owner:** skeleton · **Blocks:** M3, M7
 - **Decision:** ship the proposal's 4 features plus 6 separation features (notably
   `hit_and_run_index` and `range_volatility`), and report the 4-feature ablation.
@@ -148,3 +148,18 @@ edit, not a quiet drift.
 | Sound design beyond 3–4 cues | M11 | readability can carry the fight without audio |
 | Difficulty settings for the human player | M11 | one difficulty is enough for the demo |
 | Persisting player profiles across sessions | post-v1 | needs the human-session data first |
+
+## Hamza implementation decisions H1-H12
+
+H1: corpus simulation lives in `play/corpus.py`; `modeling/dataset.py` accepts injected runners.
+H2: `play/observation.py` is the single live telemetry/classifier integration seam.
+H3: missing dodge and telegraph events are derived from snapshot edges without double-counting.
+H4: hit-and-run uses radial player speed rather than distance alone.
+H5: rule thresholds operate on raw features and are configuration-overridable.
+H6: model artifacts own their normalisation contract.
+H7: schema mismatches are rejected instead of loading stale models.
+H8: corpus writing falls back from Parquet to CSV when `pyarrow` is unavailable.
+H9: ambiguous bot labels are retained for evaluation but excluded from supervised training.
+H10: live classification runs at the configurable `modeling.classify_interval` cadence.
+H11: random and blended bots choose decisions at seeded epochs, not every frame.
+H12: kiter behaviour includes a seeded fallback strike so hit-and-run is not boss-mode-specific.

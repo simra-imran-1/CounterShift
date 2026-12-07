@@ -39,11 +39,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Protocol
+from collections import deque
+import json
 
 import numpy as np
 
 from countershift.core.types import PlayerStyle
-from countershift.telemetry.features import FeatureVector
+from countershift.telemetry.features import FeatureVector, Normaliser, FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 
 
 # --------------------------------------------------------------------------- #
@@ -99,10 +101,32 @@ class RuleClassifier:
         return self           # nothing to learn; kept for interface parity
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
-        raise NotImplementedError("RuleClassifier.predict")
+        if not features.is_ready():
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in (PlayerStyle.AGGRESSIVE, PlayerStyle.DEFENSIVE, PlayerStyle.HIT_AND_RUN, PlayerStyle.UNKNOWN)}, {})
+        v = features.values
+        scores = {PlayerStyle.AGGRESSIVE: 0.0, PlayerStyle.DEFENSIVE: 0.0, PlayerStyle.HIT_AND_RUN: 0.0}
+        if v["attack_rate"] >= self.thresholds.get("aggressive_attack_rate", 1.5) and v["avg_distance"] < self.thresholds.get("aggressive_distance", 150) and v["hit_and_run_index"] < .35:
+            style = PlayerStyle.AGGRESSIVE; confidence = .8
+        elif v["hit_and_run_index"] >= self.thresholds.get("hit_and_run", .35):
+            style = PlayerStyle.HIT_AND_RUN; confidence = .75
+        elif v["avg_distance"] >= self.thresholds.get("defensive_distance", 250) and v["attack_rate"] < .8:
+            style = PlayerStyle.DEFENSIVE; confidence = .75
+        else:
+            style = PlayerStyle.UNKNOWN; confidence = .3
+        scores[style] = confidence if style != PlayerStyle.UNKNOWN else 0.0
+        return StyleEstimate(style, confidence, scores, dict(v))
 
     def save(self, path: str) -> None:
-        raise NotImplementedError
+        import joblib
+        joblib.dump(self, path)
+
+    @classmethod
+    def load(cls, path):
+        import joblib
+        try: return joblib.load(path)
+        except Exception:
+            with open(path, encoding="utf-8") as f: data=json.load(f)
+            return cls(data.get("thresholds", {}))
 
 
 # --------------------------------------------------------------------------- #
@@ -125,13 +149,35 @@ class KMeansClusterClassifier:
         self.seed = seed
 
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "KMeansClusterClassifier":
-        raise NotImplementedError
+        from sklearn.cluster import KMeans
+        self.normaliser=Normaliser(); self.normaliser.fit_array(X); self.model = KMeans(n_clusters=self.k, random_state=self.seed, n_init=10).fit(self.normaliser.transform_array(X))
+        labels = [PlayerStyle.AGGRESSIVE, PlayerStyle.DEFENSIVE, PlayerStyle.HIT_AND_RUN]
+        self.cluster_styles = {}
+        for i in range(self.k):
+            if y is not None and np.any(self.model.labels_ == i):
+                vals, counts = np.unique(y[self.model.labels_ == i], return_counts=True)
+                self.cluster_styles[i] = PlayerStyle(str(vals[np.argmax(counts)]))
+            else:
+                center = self.model.cluster_centers_[i]
+                self.cluster_styles[i] = labels[i % len(labels)]
+        return self
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
-        raise NotImplementedError
+        x = np.asarray(self.normaliser.transform(features), dtype=float).reshape(1, -1) if hasattr(self,"normaliser") else np.asarray(features.as_ordered(), dtype=float).reshape(1, -1)
+        cluster = int(self.model.predict(x)[0])
+        distances = self.model.transform(x)[0]
+        confidence = float(1.0 / (1.0 + distances[cluster]))
+        style = self.cluster_styles.get(cluster, PlayerStyle.UNKNOWN)
+        return StyleEstimate(style, confidence, {style: confidence}, dict(features.values))
 
     def save(self, path: str) -> None:
-        raise NotImplementedError
+        import joblib
+        joblib.dump(self, path)
+
+    @classmethod
+    def load(cls, path):
+        import joblib
+        return joblib.load(path)
 
 
 # --------------------------------------------------------------------------- #
@@ -153,17 +199,31 @@ class SupervisedClassifier:
         self.seed = seed
 
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "SupervisedClassifier":
-        raise NotImplementedError
+        if y is None: raise ValueError("supervised classifier requires labels")
+        self.normaliser=Normaliser(); self.normaliser.fit_array(X); X=self.normaliser.transform_array(X)
+        if self.kind == "rf":
+            from sklearn.ensemble import RandomForestClassifier
+            self.model = RandomForestClassifier(n_estimators=150, class_weight="balanced", random_state=self.seed)
+        else:
+            from sklearn.naive_bayes import GaussianNB
+            self.model = GaussianNB()
+        self.model.fit(X, y)
+        return self
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
-        raise NotImplementedError
+        x = np.asarray(self.normaliser.transform(features), dtype=float).reshape(1, -1) if hasattr(self,"normaliser") else np.asarray(features.as_ordered(), dtype=float).reshape(1, -1)
+        probs = self.model.predict_proba(x)[0]
+        idx = int(np.argmax(probs)); style = PlayerStyle(str(self.model.classes_[idx]))
+        return StyleEstimate(style, float(probs[idx]), {PlayerStyle(str(c)): float(p) for c, p in zip(self.model.classes_, probs)}, dict(features.values))
 
     def save(self, path: str) -> None:
-        raise NotImplementedError
+        import joblib
+        joblib.dump(self, path)
 
     @classmethod
     def load(cls, path: str) -> "SupervisedClassifier":
-        raise NotImplementedError
+        import joblib
+        return joblib.load(path)
 
 
 # --------------------------------------------------------------------------- #
@@ -185,17 +245,30 @@ class SmoothedStyleEstimator:
     def __init__(self, inner: StyleClassifier, k: int = 3, n: int = 5,
                  confidence_floor: float = 0.55) -> None:
         self.inner = inner
+        self.k, self.n, self.confidence_floor = k, n, confidence_floor
+        self._history = deque(maxlen=n)
+        self._stable = PlayerStyle.UNKNOWN
+        self._hold = 0.0
 
     def update(self, features: FeatureVector) -> StyleEstimate:
-        raise NotImplementedError
+        estimate = self.inner.predict(features)
+        self._history.append(estimate)
+        if estimate.style != self._stable:
+            counts = sum(e.style == estimate.style for e in self._history)
+            confidence = sum(e.confidence for e in self._history) / len(self._history)
+            if counts >= self.k and confidence >= self.confidence_floor:
+                self._stable = estimate.style; self._hold = 0.0
+        else:
+            self._hold += max(0.0, features.window_end - features.window_start)
+        return StyleEstimate(self._stable, estimate.confidence, estimate.scores, estimate.evidence)
 
     @property
     def stable_style(self) -> PlayerStyle:
-        raise NotImplementedError
+        return self._stable
 
     @property
     def hold_time(self) -> float:
-        raise NotImplementedError
+        return self._hold
 
 
 class ClassifierFactory:
@@ -203,4 +276,12 @@ class ClassifierFactory:
 
     @staticmethod
     def build(kind: str, cfg=None) -> StyleClassifier:  # noqa: ANN001
-        raise NotImplementedError("ClassifierFactory.build")
+        if kind in ("rule", "rules"): return RuleClassifier()
+        if kind == "kmeans": return KMeansClusterClassifier()
+        if kind in ("gnb", "rf"): return SupervisedClassifier(kind)
+        raise ValueError(f"unknown classifier: {kind}")
+
+    @staticmethod
+    def build_smoothed(kind: str, cfg=None):
+        smooth = cfg.get("modeling.smoothing", {}) if cfg is not None else {}
+        return SmoothedStyleEstimator(ClassifierFactory.build(kind, cfg), int(smooth.get("k",3)), int(smooth.get("n",5)), float(smooth.get("confidence_floor",.55)))

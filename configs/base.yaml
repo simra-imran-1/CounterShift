@@ -175,6 +175,7 @@ telemetry:
   telegraph_reaction_window: 0.35
   hit_and_run_retreat_window: 0.80
   min_samples_ready: 20
+  retreat_min_speed: 60
   log:
     events: true
     samples: true
@@ -186,6 +187,9 @@ telemetry:
 # -----------------------------------------------------------------------------
 modeling:
   classifier: "rule"            # rule | kmeans | gnb | rf
+  classify_interval: 0.5
+  unknown_floor: 0.45
+  warmup_exclude_seconds: 4.0
   smoothing:
     k: 3                        # must win k of ...
     n: 5                        # ... the last n windows
