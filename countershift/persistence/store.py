@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import json, os
 
 ARTIFACT_VERSION = "0.3.0"
 
@@ -58,13 +59,18 @@ class Store:
 
     def save(self, name: str, payload: dict, *, feature_schema: str,
              config_hash: str, binary: bool = False) -> Path:
-        raise NotImplementedError
+        self.root.mkdir(parents=True, exist_ok=True); path = self.root / name
+        env = ArtifactEnvelope(name, feature_schema=feature_schema, config_hash=config_hash, payload=payload)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(json.dumps(env.__dict__, default=str).encode("utf-8")); os.replace(tmp, path); return path
 
     def load(self, name: str, *, expect_schema: str | None = None) -> ArtifactEnvelope:
-        raise NotImplementedError
+        data = json.loads((self.root / name).read_text(encoding="utf-8")); env = ArtifactEnvelope(**data)
+        if expect_schema and env.feature_schema != expect_schema: raise SchemaMismatch(f"expected {expect_schema}, got {env.feature_schema}")
+        return env
 
     def exists(self, name: str) -> bool:
-        raise NotImplementedError
+        return (self.root / name).exists()
 
 
 class SchemaMismatch(RuntimeError):

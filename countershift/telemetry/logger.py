@@ -27,6 +27,7 @@ STATUS: STUB — interface agreed, bodies pending.
 from __future__ import annotations
 
 from pathlib import Path
+import csv, json
 
 import pandas as pd
 
@@ -47,15 +48,32 @@ class FightLogger:
         self.out_dir = out_dir
         self.fight_id = fight_id
         self.manifest = manifest
+        self.path = out_dir / fight_id
+        self.path.mkdir(parents=True, exist_ok=True)
+        self._events = []
+        self._samples = []
 
     def log_event(self, ev: Event) -> None:
-        raise NotImplementedError
+        self._events.append({"t": ev.t, "kind": ev.kind.value,
+                             "actor": ev.data.get("target", ev.data.get("source", "system")),
+                             "mode": ev.data.get("mode", self.manifest.get("boss_mode", "")),
+                             "amount": ev.data.get("amount", ""),
+                             "data_json": json.dumps(ev.data, sort_keys=True)})
 
     def log_features(self, fv: FeatureVector, boss_mode: str, style: str) -> None:
-        raise NotImplementedError
+        row = fv.to_row(); row.update({"boss_mode": str(boss_mode), "style_pred": str(style),
+                                       "style_true": self.manifest.get("style_true", ""),
+                                       "dist": float(fv.values.get("avg_distance", 0.0))})
+        self._samples.append(row)
 
     def close(self, outcome: dict) -> None:
-        raise NotImplementedError
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest, indent=2, default=str), encoding="utf-8")
+        for name, rows in (("events.csv", self._events), ("samples.csv", self._samples)):
+            if rows:
+                with (self.path / name).open("w", newline="", encoding="utf-8") as f:
+                    writer = csv.DictWriter(f, fieldnames=list(rows[0])); writer.writeheader(); writer.writerows(rows)
+            else: (self.path / name).write_text("", encoding="utf-8")
+        (self.path / "outcome.json").write_text(json.dumps(outcome, indent=2, default=str), encoding="utf-8")
 
 
 class SweepIndex:
@@ -70,12 +88,14 @@ class SweepIndex:
 
     def __init__(self, out_dir: Path) -> None:
         self.out_dir = out_dir
+        self._rows = []
 
     def add(self, fight_id: str, row: dict) -> None:
-        raise NotImplementedError
+        value = dict(row); value["fight_id"] = fight_id; self._rows.append(value)
 
     def frame(self) -> pd.DataFrame:
-        raise NotImplementedError
+        return pd.DataFrame(self._rows)
 
     def flush(self) -> Path:
-        raise NotImplementedError
+        self.out_dir.mkdir(parents=True, exist_ok=True); path = self.out_dir / "index.csv"
+        frame = self.frame(); frame.to_csv(path, index=False); return path

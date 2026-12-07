@@ -25,6 +25,8 @@ STATUS: STUB — interface agreed, bodies pending.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import deque
+from statistics import mean, pstdev
 
 from countershift.telemetry.features import FeatureVector
 
@@ -38,6 +40,7 @@ class Sample:
     dodge_count: int
     damage_taken: float
     boss_telegraph: bool
+    player_radial_speed: float = 0.0
 
 
 class SlidingWindow:
@@ -51,17 +54,39 @@ class SlidingWindow:
         * ``reset_anchor(t)`` — after a mode switch, for per-mode statistics
     """
 
-    def __init__(self, capacity: int = 120) -> None:
+    def __init__(self, capacity: int = 120, sample_hz: float = 20.0) -> None:
         self.capacity = capacity
+        self.sample_hz = sample_hz
+        self._rows = deque(maxlen=capacity)
 
     def push(self, sample: Sample) -> None:
-        raise NotImplementedError
+        self._rows.append(sample)
 
     def clear(self) -> None:
-        raise NotImplementedError
+        self._rows.clear()
 
     def __len__(self) -> int:
-        raise NotImplementedError
+        return len(self._rows)
+
+    @property
+    def duration(self) -> float:
+        if not self._rows:
+            return 0.0
+        if len(self._rows) == 1:
+            return 1.0 / self.sample_hz
+        return self._rows[-1].t - self._rows[0].t + 1.0 / self.sample_hz
+
+    def rows(self) -> list[Sample]:
+        return list(self._rows)
+
+    def since(self, seconds: float) -> list[Sample]:
+        if not self._rows:
+            return []
+        cutoff = self._rows[-1].t - seconds
+        return [row for row in self._rows if row.t >= cutoff]
+
+    def reset_anchor(self, t: float) -> None:
+        self._rows = deque((row for row in self._rows if row.t >= t), maxlen=self.capacity)
 
 
 class FeatureExtractor:
@@ -84,28 +109,80 @@ class FeatureExtractor:
 
     def __init__(self, window: SlidingWindow, params=None) -> None:  # noqa: ANN001
         self.window = window
+        from countershift.telemetry.features import FeatureParams
+        self.params = params or FeatureParams(sample_hz=window.sample_hz)
 
     def extract(self, now: float) -> FeatureVector:
-        raise NotImplementedError("FeatureExtractor.extract")
+        rows = self.window.rows()
+        values = {name: getattr(self, f"_{name}")(rows) for name in (
+            "avg_distance", "attack_rate", "dodge_rate", "idle_ratio", "closing_speed",
+            "range_volatility", "attack_after_telegraph_rate", "dodge_on_telegraph_ratio",
+            "damage_taken_rate", "hit_and_run_index")}
+        end = now if now is not None else (rows[-1].t if rows else 0.0)
+        start = rows[0].t if rows else end
+        return FeatureVector(values, start, end, len(rows))
 
     # --- individual features (pure functions over rows) ---------------------
     def _avg_distance(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        return mean(row.distance for row in rows) if rows else 0.0
 
     def _attack_rate(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        return sum(row.attack_count for row in rows) / self.window.duration if self.window.duration else 0.0
 
     def _dodge_rate(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        return sum(row.dodge_count for row in rows) / self.window.duration if self.window.duration else 0.0
 
     def _idle_ratio(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        return sum(row.player_speed < self.params.idle_speed_eps for row in rows) / len(rows) if rows else 0.0
 
     def _closing_speed(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        if len(rows) < 2 or rows[-1].t == rows[0].t:
+            return 0.0
+        return (rows[-1].distance - rows[0].distance) / (rows[-1].t - rows[0].t)
 
     def _range_volatility(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        return pstdev(row.distance for row in rows) if len(rows) > 1 else 0.0
+
+    def _telegraph_episodes(self, rows):
+        episodes = []
+        start = None
+        end = None
+        for row in rows:
+            if row.boss_telegraph and start is None:
+                start = row.t
+            if not row.boss_telegraph and start is not None:
+                episodes.append((start, end if end is not None else start))
+                start = None
+            if row.boss_telegraph:
+                end = row.t
+        if start is not None:
+            episodes.append((start, end if end is not None else start))
+        return episodes
+
+    def _episode_ratio(self, rows, field):
+        episodes = self._telegraph_episodes(rows)
+        if not episodes:
+            return 0.0
+        return sum(any(getattr(row, field) > 0 and start <= row.t <= end + self.params.telegraph_reaction_window
+                       for row in rows) for start, end in episodes) / len(episodes)
+
+    def _attack_after_telegraph_rate(self, rows):
+        return self._episode_ratio(rows, "attack_count")
+
+    def _dodge_on_telegraph_ratio(self, rows):
+        return self._episode_ratio(rows, "dodge_count")
+
+    def _damage_taken_rate(self, rows):
+        return sum(row.damage_taken for row in rows) / self.window.duration if self.window.duration else 0.0
 
     def _hit_and_run_index(self, rows: list[Sample]) -> float:
-        raise NotImplementedError
+        attacks = [row.t for row in rows for _ in range(row.attack_count)]
+        considered = retreating = 0
+        for attack_t in attacks:
+            future = [row for row in rows if attack_t < row.t <= attack_t + self.params.hit_and_run_retreat_window]
+            if len(future) < 2 or future[-1].t < attack_t + self.params.hit_and_run_retreat_window:
+                continue
+            considered += 1
+            if mean(row.player_radial_speed for row in future) >= self.params.retreat_min_speed:
+                retreating += 1
+        return retreating / considered if considered else 0.0

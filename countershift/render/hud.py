@@ -125,6 +125,8 @@ class Hud:
     def draw(self, surface: pygame.Surface, snap: WorldSnapshot,
              ai_state: dict | None = None) -> None:
         ai_state = ai_state or {}
+        self._ai_style = ai_state.get("style", PlayerStyle.UNKNOWN)
+        self._ai_confidence = float(ai_state.get("confidence", 0.0))
         self._draw_top_band(surface, snap, ai_state)
         self._draw_bottom_band(surface, snap, ai_state)
 
@@ -236,6 +238,8 @@ class Hud:
         color = STYLE_COLORS.get(style, PALETTE.style_unknown)
         label = ("watching how you play…" if style == PlayerStyle.UNKNOWN
                  else style.value.replace("_", " ").upper())
+        if style != PlayerStyle.UNKNOWN:
+            label += f"  {self._ai_confidence:.0%}"
         self._text(surface, "STYLE", (24, top + 70), self.font_small, PALETTE.text_faint)
         self._text(surface, label, (88, top + 68), self.font_body, color)
 

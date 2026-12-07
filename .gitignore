@@ -12,6 +12,7 @@ env/
 
 # --- tooling ---
 .pytest_cache/
+.pytest-tmp/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -50,3 +51,4 @@ PUSH_INSTRUCTIONS.md
 
 #plan
 shehryarimplementationplan.md
+hamzaimplementationplan.md
