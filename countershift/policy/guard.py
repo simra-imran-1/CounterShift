@@ -126,8 +126,14 @@ class PolicyGuard:
         self._counts["accepted"] = self._counts.get("accepted", 0) + 1
         return decision, "accepted"
 
-    def stats(self) -> dict[str, int]:
-        return dict(self._counts)
+    def stats(self) -> dict[str, int | float]:
+        stats: dict[str, int | float] = dict(self._counts)
+        stats["decisions"] = self._decisions
+        stats["explorations"] = self._explorations
+        stats["explore_rate"] = (
+            self._explorations / self._decisions if self._decisions else 0.0
+        )
+        return stats
 
 
 class PolicyFactory:

@@ -190,6 +190,12 @@ modeling:
   classify_interval: 0.5
   unknown_floor: 0.45
   warmup_exclude_seconds: 4.0
+  rule:
+    aggressive_attack_rate: 1.5
+    aggressive_distance: 150
+    hit_and_run: 0.35
+    defensive_distance: 250
+    defensive_attack_rate: 0.8
   smoothing:
     k: 3                        # must win k of ...
     n: 5                        # ... the last n windows

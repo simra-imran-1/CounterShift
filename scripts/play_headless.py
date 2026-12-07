@@ -22,8 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from countershift.core.config import load_config  # noqa: E402
 from countershift.core.events import EventBus  # noqa: E402
 from countershift.entities.intent import Intent  # noqa: E402
-from countershift.play.ai_controller import AIController, FakeStyleSource  # noqa: E402
+from countershift.play.ai_controller import AIController  # noqa: E402
 from countershift.play.fight import Fight  # noqa: E402
+from countershift.play.observation import Observation  # noqa: E402
 from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard  # noqa: E402
 from countershift.utils.geometry import normalize  # noqa: E402
 
@@ -67,17 +68,20 @@ def main() -> int:
     cfg = load_config(args.config)
     fight = Fight(cfg, seed=args.seed, bus=EventBus(), policy=args.policy,
                   max_seconds=args.seconds)
+    observation = Observation(cfg, bus=fight.bus)
+    observation.attach(fight)
     policy = PolicyFactory.build(args.policy, cfg, seed=args.seed)
     controller = AIController(
         fight, policy, PolicyGuard(GuardConfig.from_config(cfg)),
-        FakeStyleSource([]), cfg,
+        observation, cfg,
     )
     fight.attach_ai(controller)
 
     print(f"\n  {cfg.get('boss.name')}   seed={args.seed}   "
           f"policy={'idle dummy' if args.idle else 'scripted player'}")
     print("  " + "─" * 74)
-    print(f"  {'t':>5}  {'boss hp':<22}{'you':<22}{'mode':<11}{'dist':>6}")
+    print(f"  {'t':>5}  {'boss hp':<22}{'you':<22}{'mode':<11}"
+          f"{'style':<14}{'dist':>6}")
 
     last_second = -1
     while not fight.is_over and fight.clock.now < args.seconds:
@@ -90,7 +94,7 @@ def main() -> int:
                     (snap.boss.pos[1] - snap.player.pos[1]) ** 2) ** 0.5
             print(f"  {t:5.1f}  {bar(snap.boss.hp, snap.boss.max_hp):<22}"
                   f"{bar(snap.player.hp, snap.player.max_hp):<22}"
-                  f"{snap.boss.mode.value:<11}{dist:6.0f}")
+                  f"{snap.boss.mode.value:<11}{observation.style.value:<14}{dist:6.0f}")
 
     result = fight.result()
     print("  " + "─" * 74)

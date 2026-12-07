@@ -55,8 +55,13 @@ class BehaviorTracker:
         self._pending_dodges = 0
         self._pending_damage = 0.0
         self._last_snapshot = None
-        for kind in (EventKind.PLAYER_ATTACK, EventKind.PLAYER_DODGE, EventKind.PLAYER_DAMAGED,
-                     EventKind.BOSS_ATTACK):
+        self._subscribed_kinds = (
+            EventKind.PLAYER_ATTACK,
+            EventKind.PLAYER_DODGE,
+            EventKind.PLAYER_DAMAGED,
+            EventKind.BOSS_ATTACK,
+        )
+        for kind in self._subscribed_kinds:
             bus.subscribe(kind, self.on_event)
 
     def on_event(self, ev: Event) -> None:
@@ -69,7 +74,6 @@ class BehaviorTracker:
 
     def tick(self, snapshot: WorldSnapshot, dt: float) -> None:
         self._accumulator += dt
-        previous = self._last_snapshot
         self._last_snapshot = snapshot
         while self._accumulator >= self.sample_period:
             self._accumulator -= self.sample_period
@@ -81,10 +85,8 @@ class BehaviorTracker:
             radial = 0.0
             if distance > 1e-6:
                 radial = (snapshot.player.vel[0] * dx + snapshot.player.vel[1] * dy) / distance
-            dodges = self._pending_dodges
-            if previous is not None and not previous.player.is_dodging and snapshot.player.is_dodging:
-                dodges += 1
-            self.window.push(Sample(snapshot.t, distance, speed, self._pending_attacks, dodges,
+            self.window.push(Sample(snapshot.t, distance, speed, self._pending_attacks,
+                                    self._pending_dodges,
                                     self._pending_damage, snapshot.boss.telegraph_active, radial))
             self._pending_attacks = self._pending_dodges = 0
             self._pending_damage = 0.0
@@ -99,6 +101,11 @@ class BehaviorTracker:
         self._pending_attacks = self._pending_dodges = 0
         self._pending_damage = 0.0
         self._last_snapshot = None
+
+    def close(self) -> None:
+        """Detach event handlers when the fight is discarded."""
+        for kind in self._subscribed_kinds:
+            self.bus.unsubscribe(kind, self.on_event)
 
     # --- debugging aid for the HUD -----------------------------------------
     def latest_counts(self) -> dict[str, float]:

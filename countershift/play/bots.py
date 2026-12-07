@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from countershift.core.rng import Rng
 from countershift.entities.intent import Intent
 
@@ -47,6 +49,13 @@ class BotController:
     def _policy(self, world) -> Intent:  # noqa: ANN001
         return Intent()
 
+    def _aim_at_boss(self, world) -> tuple[float, float]:  # noqa: ANN001
+        """Aim at the boss with seeded angular noise for human-like misses."""
+        dx = world.boss.pos[0] - world.player.pos[0]
+        dy = world.boss.pos[1] - world.player.pos[1]
+        angle = math.atan2(dy, dx) + self.rng.gauss(0.0, self.aim_noise)
+        return math.cos(angle), math.sin(angle)
+
     def describe(self) -> dict:
         return {"name": self.name, "archetype": self.archetype,
                 "reaction_delay": self.reaction_delay, "aim_noise": self.aim_noise}
@@ -57,7 +66,7 @@ class RusherBot(BotController):
 
     def _policy(self, world) -> Intent:  # noqa: ANN001
         direction = _to_boss(world)
-        return Intent(direction, direction, _distance(world) < 115,
+        return Intent(direction, self._aim_at_boss(world), _distance(world) < 115,
                       world.boss.telegraph_active and self.rng.chance(0.25))
 
 
@@ -92,7 +101,7 @@ class KiterBot(BotController):
             move = (-direction[0], -direction[1]) if distance < 160 else direction
         attack = self.state == "strike" or (self.state == "commit" and self.rng.chance(0.1))
         dodge = world.boss.telegraph_active and self.rng.chance(0.7)
-        return Intent(_unit(*move), direction, attack, dodge)
+        return Intent(_unit(*move), self._aim_at_boss(world), attack, dodge)
 
 
 class CamperBot(BotController):
@@ -102,7 +111,7 @@ class CamperBot(BotController):
         direction = _to_boss(world)
         distance = _distance(world)
         move = (-direction[0], -direction[1]) if distance < 220 else (0.0, 0.0)
-        return Intent(move, direction, distance < 115 and self.rng.chance(0.35),
+        return Intent(move, self._aim_at_boss(world), distance < 115 and self.rng.chance(0.35),
                       world.boss.telegraph_active and self.rng.chance(0.9))
 
 
@@ -119,7 +128,7 @@ class RandomMoverBot(BotController):
             self._epoch = self.rng.uniform(0.5, 1.5)
             self._move = (_unit(self.rng.uniform(-1, 1), self.rng.uniform(-1, 1))
                           if self.rng.chance(0.85) else (0.0, 0.0))
-        return Intent(self._move, _to_boss(world), self.rng.chance(0.15),
+        return Intent(self._move, self._aim_at_boss(world), self.rng.chance(0.15),
                       self.rng.chance(0.03) and world.boss.telegraph_active)
 
 
@@ -154,23 +163,43 @@ class BlendedBot(BotController):
 class NoisyHumanBot(KiterBot):
     name, archetype = "noisy_human", "balanced"
 
-    def __init__(self, rng: Rng, **kwargs) -> None:  # noqa: ANN003
-        super().__init__(rng, reaction_delay=0.26, aim_noise=0.14, **kwargs)
+    def __init__(self, rng: Rng, *, reaction_delay: float = 0.26,
+                 aim_noise: float = 0.14) -> None:
+        super().__init__(rng, reaction_delay=reaction_delay, aim_noise=aim_noise)
 
 
 class BotFactory:
     @staticmethod
     def build(kind: str, rng: Rng, cfg=None) -> BotController:  # noqa: ANN001
+        reaction_delay = float(cfg.get("bots.reaction_delay", 0.22)) if cfg else 0.22
+        aim_noise = float(cfg.get("bots.aim_noise", 0.08)) if cfg else 0.08
         if kind == "rusher":
-            return RusherBot(rng.fork("rusher"))
+            return RusherBot(rng.fork("rusher"), reaction_delay=reaction_delay,
+                             aim_noise=aim_noise)
         if kind == "kiter":
-            return KiterBot(rng.fork("kiter"))
+            return KiterBot(rng.fork("kiter"), reaction_delay=reaction_delay,
+                            aim_noise=aim_noise)
         if kind == "camper":
-            return CamperBot(rng.fork("camper"))
+            return CamperBot(rng.fork("camper"), reaction_delay=reaction_delay,
+                             aim_noise=aim_noise)
         if kind in ("random", "random_mover"):
-            return RandomMoverBot(rng.fork("random"))
+            return RandomMoverBot(rng.fork("random"), reaction_delay=reaction_delay,
+                                  aim_noise=aim_noise)
         if kind == "noisy_human":
-            return NoisyHumanBot(rng.fork("human"))
+            return NoisyHumanBot(
+                rng.fork("human"),
+                reaction_delay=float(cfg.get("bots.noisy_human.reaction_delay", 0.26))
+                if cfg else 0.26,
+                aim_noise=float(cfg.get("bots.noisy_human.aim_noise", 0.14))
+                if cfg else 0.14,
+            )
         if kind == "blended":
-            return BlendedBot(rng, RusherBot(rng.fork("a")), KiterBot(rng.fork("b")), 0.5)
+            return BlendedBot(
+                rng,
+                RusherBot(rng.fork("a"), reaction_delay=reaction_delay,
+                          aim_noise=aim_noise),
+                KiterBot(rng.fork("b"), reaction_delay=reaction_delay,
+                         aim_noise=aim_noise),
+                float(cfg.get("bots.blend_alpha", 0.5)) if cfg else 0.5,
+            )
         raise ValueError(f"unknown bot kind: {kind}")

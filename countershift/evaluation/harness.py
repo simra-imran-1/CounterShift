@@ -39,9 +39,10 @@ from countershift.core.config import Config
 from countershift.core.events import EventBus
 from countershift.core.rng import Rng
 from countershift.evaluation.metrics import summarize
-from countershift.play.ai_controller import AIController, FakeStyleSource
+from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight
+from countershift.play.observation import Observation
 from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
 
 
@@ -101,7 +102,7 @@ class SweepRunner:
             "seeds": self.spec.seeds,
             "workers": self.spec.workers,
             "cells": len(cells),
-            "style_source": "unknown_until_telemetry_classifier",
+            "style_source": "telemetry_rule_classifier",
         }, indent=2), encoding="utf-8")
         return frame
 
@@ -123,9 +124,11 @@ class SweepRunner:
         fight = Fight(cfg, clock=None, bus=EventBus(), player_controller=player,
                       player_kind=bot, policy=policy, seed=seed)
         policy_obj = PolicyFactory.build(policy, cfg, seed=seed)
+        observation = Observation(cfg, bus=fight.bus, style_true=bot)
+        observation.attach(fight)
         controller = AIController(fight, policy_obj,
                                   PolicyGuard(GuardConfig.from_config(cfg)),
-                                  FakeStyleSource([]), cfg)
+                                  observation, cfg)
         fight.attach_ai(controller)
         result = fight.run(max_seconds=max_fight_seconds)
         row = {"policy": policy, "bot": bot, "seed": seed,
@@ -134,7 +137,8 @@ class SweepRunner:
                "switches": result.switches, "mode_counts": result.mode_counts}
         row["damage_ratio"] = result.damage_dealt / result.damage_taken if result.damage_taken else 0.0
         row["guard_accepted"] = controller.guard.stats().get("accepted", 0)
-        row["explore_rate"] = 0.0
+        row["explore_rate"] = controller.guard.stats().get("explore_rate", 0.0)
+        row["style_source"] = "telemetry_rule_classifier"
         return row
 
 
@@ -171,9 +175,11 @@ class LearningCurveRunner:
             fight = Fight(cfg, bus=EventBus(), player_controller=player,
                           player_kind=bot, policy=policy_kind, seed=seed + index)
             policy_obj = policy_obj or PolicyFactory.build(policy_kind, cfg, seed=seed)
+            observation = Observation(cfg, bus=fight.bus, style_true=bot)
+            observation.attach(fight)
             controller = AIController(fight, policy_obj,
                                       PolicyGuard(GuardConfig.from_config(cfg)),
-                                      FakeStyleSource([]), cfg)
+                                      observation, cfg)
             fight.attach_ai(controller)
             result = fight.run()
             rows.append({"fight_idx": index, "policy": policy_kind, "bot": bot,
@@ -181,7 +187,8 @@ class LearningCurveRunner:
                          "boss_dmg": result.damage_dealt, "player_dmg": result.damage_taken,
                          "mode_counts": result.mode_counts,
                          "guard_accepted": controller.guard.stats().get("accepted", 0),
-                         "explore_rate": 0.0})
+                         "explore_rate": controller.guard.stats().get("explore_rate", 0.0),
+                         "style_source": "telemetry_rule_classifier"})
             if checkpoint_every > 0 and (index + 1) % checkpoint_every == 0 \
                     and hasattr(policy_obj, "save"):
                 target = Path(checkpoint_dir) / f"{policy_kind}_{bot}_{index + 1}.json"

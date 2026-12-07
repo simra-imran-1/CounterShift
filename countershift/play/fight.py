@@ -174,7 +174,10 @@ class Fight:
         intent = intent or Intent()
 
         # 3. player
+        was_dodging = self.player.is_dodging
         self.player.update(intent, dt)
+        if not was_dodging and self.player.is_dodging:
+            self._emit(Event(EventKind.PLAYER_DODGE, now, {}))
 
         # 4. boss mode
         self._tick_boss(dt)

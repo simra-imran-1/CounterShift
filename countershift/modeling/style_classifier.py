@@ -105,14 +105,21 @@ class RuleClassifier:
             return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in (PlayerStyle.AGGRESSIVE, PlayerStyle.DEFENSIVE, PlayerStyle.HIT_AND_RUN, PlayerStyle.UNKNOWN)}, {})
         v = features.values
         scores = {PlayerStyle.AGGRESSIVE: 0.0, PlayerStyle.DEFENSIVE: 0.0, PlayerStyle.HIT_AND_RUN: 0.0}
-        if v["attack_rate"] >= self.thresholds.get("aggressive_attack_rate", 1.5) and v["avg_distance"] < self.thresholds.get("aggressive_distance", 150) and v["hit_and_run_index"] < .35:
+        hit_and_run_threshold = self.thresholds.get("hit_and_run", 0.35)
+        if (v["attack_rate"] >= self.thresholds.get("aggressive_attack_rate", 1.5)
+                and v["avg_distance"] < self.thresholds.get("aggressive_distance", 150)
+                and v["hit_and_run_index"] < hit_and_run_threshold):
             style = PlayerStyle.AGGRESSIVE; confidence = .8
         elif v["hit_and_run_index"] >= self.thresholds.get("hit_and_run", .35):
             style = PlayerStyle.HIT_AND_RUN; confidence = .75
-        elif v["avg_distance"] >= self.thresholds.get("defensive_distance", 250) and v["attack_rate"] < .8:
+        elif (v["avg_distance"] >= self.thresholds.get("defensive_distance", 250)
+              and v["attack_rate"] < self.thresholds.get("defensive_attack_rate", 0.8)):
             style = PlayerStyle.DEFENSIVE; confidence = .75
         else:
             style = PlayerStyle.UNKNOWN; confidence = .3
+        if (style != PlayerStyle.UNKNOWN
+                and confidence < self.thresholds.get("unknown_floor", 0.0)):
+            style, confidence = PlayerStyle.UNKNOWN, 0.0
         scores[style] = confidence if style != PlayerStyle.UNKNOWN else 0.0
         return StyleEstimate(style, confidence, scores, dict(v))
 
@@ -248,19 +255,43 @@ class SmoothedStyleEstimator:
         self.k, self.n, self.confidence_floor = k, n, confidence_floor
         self._history = deque(maxlen=n)
         self._stable = PlayerStyle.UNKNOWN
+        self._stable_confidence = 0.0
         self._hold = 0.0
+        self._last_update_t: float | None = None
 
     def update(self, features: FeatureVector) -> StyleEstimate:
         estimate = self.inner.predict(features)
         self._history.append(estimate)
+        if self._last_update_t is None:
+            elapsed = 0.0
+        else:
+            elapsed = max(0.0, features.window_end - self._last_update_t)
+        self._last_update_t = features.window_end
         if estimate.style != self._stable:
             counts = sum(e.style == estimate.style for e in self._history)
             confidence = sum(e.confidence for e in self._history) / len(self._history)
-            if counts >= self.k and confidence >= self.confidence_floor:
-                self._stable = estimate.style; self._hold = 0.0
+            # UNKNOWN is a valid safety state. It must be able to clear an old
+            # label even though its confidence is intentionally below the
+            # confidence floor used for positive style labels.
+            accepted = estimate.style == PlayerStyle.UNKNOWN or confidence >= self.confidence_floor
+            if counts >= self.k and accepted:
+                self._stable = estimate.style
+                self._stable_confidence = 0.0 if estimate.style == PlayerStyle.UNKNOWN else confidence
+                self._hold = 0.0
         else:
-            self._hold += max(0.0, features.window_end - features.window_start)
-        return StyleEstimate(self._stable, estimate.confidence, estimate.scores, estimate.evidence)
+            self._hold += elapsed
+            if self._stable != PlayerStyle.UNKNOWN:
+                self._stable_confidence = estimate.confidence
+        return StyleEstimate(self._stable, self._stable_confidence,
+                             estimate.scores, estimate.evidence)
+
+    def reset(self) -> None:
+        """Clear temporal state at the start of a new fight."""
+        self._history.clear()
+        self._stable = PlayerStyle.UNKNOWN
+        self._stable_confidence = 0.0
+        self._hold = 0.0
+        self._last_update_t = None
 
     @property
     def stable_style(self) -> PlayerStyle:
@@ -276,7 +307,12 @@ class ClassifierFactory:
 
     @staticmethod
     def build(kind: str, cfg=None) -> StyleClassifier:  # noqa: ANN001
-        if kind in ("rule", "rules"): return RuleClassifier()
+        if kind in ("rule", "rules"):
+            thresholds = cfg.get("modeling.rule", {}) if cfg is not None else {}
+            thresholds = dict(thresholds or {})
+            if cfg is not None:
+                thresholds.setdefault("unknown_floor", float(cfg.get("modeling.unknown_floor", 0.45)))
+            return RuleClassifier(thresholds)
         if kind == "kmeans": return KMeansClusterClassifier()
         if kind in ("gnb", "rf"): return SupervisedClassifier(kind)
         raise ValueError(f"unknown classifier: {kind}")

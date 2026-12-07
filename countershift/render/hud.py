@@ -129,6 +129,27 @@ class Hud:
         self._ai_confidence = float(ai_state.get("confidence", 0.0))
         self._draw_top_band(surface, snap, ai_state)
         self._draw_bottom_band(surface, snap, ai_state)
+        if self.cfg.show_debug:
+            self._draw_debug_panel(surface, ai_state)
+
+    def _draw_debug_panel(self, surface: pygame.Surface, ai_state: dict) -> None:
+        """Show the live classifier/policy values behind the F1 debug toggle."""
+        panel = pygame.Rect(28, ARENA_Y + 18, 330, 112)
+        pygame.draw.rect(surface, (18, 22, 32), panel, border_radius=6)
+        pygame.draw.rect(surface, PALETTE.panel_edge, panel, width=1, border_radius=6)
+        features = ai_state.get("features", {}) or {}
+        style = ai_state.get("style", PlayerStyle.UNKNOWN)
+        style_value = getattr(style, "value", str(style))
+        lines = (
+            f"policy: {ai_state.get('policy', 'none')}",
+            f"style: {style_value}  confidence: {float(ai_state.get('confidence', 0.0)):.2f}",
+            f"distance: {float(features.get('avg_distance', 0.0)):.1f}  "
+            f"attacks/s: {float(features.get('attack_rate', 0.0)):.2f}",
+            f"decision: {str(ai_state.get('reason', 'observing'))[:38]}",
+        )
+        for index, line in enumerate(lines):
+            self._text(surface, line, (40, panel.y + 10 + index * 23),
+                       self.font_tiny, PALETTE.text)
 
     # --- top: boss ----------------------------------------------------------
     def _draw_top_band(self, surface: pygame.Surface, snap: WorldSnapshot,

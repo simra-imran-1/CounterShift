@@ -51,6 +51,9 @@ class AIController:
         self._last_taken = fight.damage_taken
         self._last_switches = fight.boss.switch_count
         self._terminal_sent = False
+        self._interval_mode_time: dict[BossMode, float] = {}
+        self._interval_style_changed = False
+        self._interval_last_style: PlayerStyle | None = None
         self.policy.reset(fight.seed)
         self.guard.reset()
 
@@ -65,25 +68,34 @@ class AIController:
 
     def _report(self, terminal: bool = False) -> None:
         now = self.fight.clock.now
+        chosen_mode = self.last_mode
+        if self._interval_mode_time:
+            chosen_mode = max(self._interval_mode_time,
+                              key=self._interval_mode_time.get)
         report = IntervalReport(
             damage_dealt=self.fight.damage_dealt - self._last_dealt,
             damage_taken=self.fight.damage_taken - self._last_taken,
             player_style_guess=self.last_style,
-            chosen_mode=self.last_mode,
+            chosen_mode=chosen_mode,
             switches=self.fight.boss.switch_count - self._last_switches,
             duration=max(0.0, now - self._last_report_t),
             fight_won=bool(self.fight.outcome and self.fight.outcome.value == "boss_win"),
             next_style=self.last_style,
             next_phase=self._phase(),
             terminal=terminal,
+            style_changed=self._interval_style_changed,
         )
         self.policy.observe(report)
-        self._emit(EventKind.POLICY_UPDATE, reward=report.reward(), terminal=terminal,
+        weights = getattr(getattr(self.policy, "cfg", None), "weights", None)
+        self._emit(EventKind.POLICY_UPDATE, reward=report.reward(weights), terminal=terminal,
                     mode=report.chosen_mode.value, style=report.player_style_guess.value)
         self._last_report_t = now
         self._last_dealt = self.fight.damage_dealt
         self._last_taken = self.fight.damage_taken
         self._last_switches = self.fight.boss.switch_count
+        self._interval_mode_time.clear()
+        self._interval_style_changed = False
+        self._interval_last_style = self.last_style
 
     def _phase(self) -> int:
         hp = self.fight.boss.hp / max(self.fight.boss.stats.max_hp, 1e-9)
@@ -91,6 +103,14 @@ class AIController:
 
     def on_ai_tick(self, world: WorldSnapshot, dt: float) -> None:
         style, hold_time, features = self.style_source.update(world)
+        self._interval_mode_time[world.boss.mode] = (
+            self._interval_mode_time.get(world.boss.mode, 0.0) + dt
+        )
+        if self._interval_last_style is None:
+            self._interval_last_style = style
+        elif style != self._interval_last_style:
+            self._interval_style_changed = True
+            self._interval_last_style = style
         self.last_style, self.last_style_hold = style, hold_time
         if self.fight.is_over:
             if not self._terminal_sent:
@@ -103,6 +123,15 @@ class AIController:
             self._report()
         available = self._available()
         decision = self.policy.decide(world, features, style, world.t, available=available)
+        if (decision is None and self.last_decision is not None
+                and world.boss.mode == BossMode.REPOSITION):
+            decision = Decision(
+                self.last_decision.mode,
+                self.last_decision.confidence,
+                f"reassert: {self.last_decision.mode.value}",
+                style,
+                self.policy.name,
+            )
         if decision is None:
             return
         accepted, reason = self.guard.check(world, decision, hold_time, available=available)

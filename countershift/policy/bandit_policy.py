@@ -190,8 +190,12 @@ class BanditPolicy:
         return Decision(target, 1.0, reason, style, self.name, exploratory=explore)
 
     def observe(self, report: IntervalReport) -> None:
-        if self._last is not None and self._last[0] != PlayerStyle.UNKNOWN:
-            self.table.update(*self._last, report.reward(self.cfg.weights))
+        if self._last is None:
+            return
+        choice = self._last
+        self._last = None
+        if choice[0] != PlayerStyle.UNKNOWN:
+            self.table.update(*choice, report.reward(self.cfg.weights))
 
     def snapshot_state(self) -> dict:
         return {"algorithm": self.algorithm, "table": self.table.to_json(),

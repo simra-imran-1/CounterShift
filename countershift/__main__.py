@@ -95,7 +95,7 @@ def _cmd_play(args) -> int:
 
     cfg = load_config(args.config)
     app = App(cfg, player_kind="human", debug_policy=args.policy == "debug",
-              policy=args.policy, seed=args.seed)
+              policy=args.policy, seed=args.seed, record=args.record)
     result = app.run()
     if result is not None:
         print(f"\n  {result.outcome.value} after {result.duration:.1f}s\n")
@@ -115,8 +115,66 @@ def _cmd_watch(args) -> int:
 
 
 def _cmd_train(args) -> int:
-    """TODO(build): CorpusBuilder -> Normaliser -> ClassifierFactory -> Store.save."""
-    raise NotImplementedError("countershift train")
+    """Build a corpus, fit the requested classifier, and save its artifacts."""
+    import json
+    from pathlib import Path
+
+    import numpy as np
+
+    from countershift.core.config import load_config
+    from countershift.modeling.dataset import CorpusBuilder, CorpusSpec
+    from countershift.modeling.evaluate_model import evaluate
+    from countershift.modeling.style_classifier import ClassifierFactory
+    from countershift.play.corpus import SimulatedCorpusRunner
+
+    cfg = load_config(args.config)
+    corpus_path = Path("assets/data") / f"corpus_v{cfg.get('meta.feature_schema', '1.1.0')}.csv"
+    if corpus_path.exists():
+        frame = CorpusBuilder.load(corpus_path)
+    else:
+        frame = CorpusBuilder().build(
+            CorpusSpec(seed=args.seed, n_fights=args.fights),
+            SimulatedCorpusRunner(cfg),
+        )
+        CorpusBuilder.write(frame, corpus_path)
+
+    train, test = CorpusBuilder.split_by_fight(
+        frame,
+        float(cfg.get("modeling.corpus.test_frac", 0.25)),
+        args.seed,
+    )
+    X, y, _ = CorpusBuilder.training_view(train)
+    model = ClassifierFactory.build(args.classifier, cfg).fit(X.to_numpy(), y)
+    model_dir = Path("models")
+    model_dir.mkdir(parents=True, exist_ok=True)
+    model.save(model_dir / "style_classifier.joblib")
+    if hasattr(model, "normaliser"):
+        model.normaliser.save(model_dir / "scaler.json")
+
+    if not test.empty:
+        values = test[list(X.columns)].to_numpy(dtype=float)
+        if hasattr(model, "normaliser"):
+            values = model.normaliser.transform_array(values)
+        if hasattr(model, "model"):
+            predictions = model.model.predict(values)
+        else:
+            predictions = [
+                model.predict(
+                    __import__(
+                        "countershift.telemetry.features",
+                        fromlist=["FeatureVector"],
+                    ).FeatureVector(dict(zip(X.columns, row)), 0.0, 1.0, 20)
+                ).style.value
+                for row in values
+            ]
+        report = evaluate(test.style_label.to_numpy(), np.asarray(predictions))
+        Path("reports").mkdir(exist_ok=True)
+        Path("reports/classifier_eval.json").write_text(
+            json.dumps(report, indent=2), encoding="utf-8"
+        )
+        print(json.dumps(report, indent=2))
+    print(f"saved {model_dir / 'style_classifier.joblib'}")
+    return 0
 
 
 def _cmd_eval(args) -> int:

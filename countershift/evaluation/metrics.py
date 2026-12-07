@@ -67,6 +67,8 @@ def timeout_rate(df: pd.DataFrame) -> float:
 
 
 def mean_duration(df: pd.DataFrame, exclude_timeouts: bool = True) -> float:
+    if "duration" not in df.columns:
+        return 0.0
     values = df
     if exclude_timeouts and "outcome" in values:
         values = values[values["outcome"].astype(str) != "draw"]
@@ -150,6 +152,12 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
     """groupby(policy, bot) -> the table that goes in the report."""
     columns = ["policy", "bot", "boss_win_rate", "player_win_rate", "timeout_rate",
                "mean_duration", "damage_ratio", "n"]
+    if df.empty:
+        return pd.DataFrame(columns=columns)
+    # Aborted cells are retained in index.csv as evidence, but they are not
+    # valid observations for outcome, duration, or damage metrics.
+    if "outcome" in df.columns:
+        df = df[df["outcome"].astype(str) != "aborted"]
     if df.empty:
         return pd.DataFrame(columns=columns)
     rows = []

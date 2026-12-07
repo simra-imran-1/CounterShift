@@ -188,9 +188,12 @@ class QLearningPolicy:
 
     def observe(self, report: IntervalReport) -> None:
         """One TD update from the interval that just ended."""
-        if self._last_state is None or report.player_style_guess == PlayerStyle.UNKNOWN:
+        if self._last_state is None:
             return
         style, bracket, mode = self._last_state
+        self._last_state = None
+        if report.player_style_guess == PlayerStyle.UNKNOWN:
+            return
         next_style = report.next_style if report.next_style in STYLE_BUCKETS else style
         self.table.update(style, bracket, mode, report.reward(self.cfg.weights),
                           next_style, report.next_phase, self.alpha, self.gamma,

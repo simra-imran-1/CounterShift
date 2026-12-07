@@ -27,6 +27,8 @@ TWO THINGS THIS APP DOES THAT ARE NOT OBVIOUS
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pygame
 
 from countershift.core.config import Config
@@ -36,7 +38,7 @@ from countershift.core.types import BossMode, Outcome
 from countershift.entities.intent import Intent
 from countershift.play.fight import Fight
 from countershift.play.bots import BotFactory
-from countershift.play.ai_controller import AIController, FakeStyleSource
+from countershift.play.ai_controller import AIController
 from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
 from countershift.play.observation import Observation
 from countershift.render.arena_view import ArenaView
@@ -102,17 +104,32 @@ class App:
                       player_controller=player_controller,
                       policy="debug_cycle" if self.debug_policy else self.policy_name)
         fight.on_step = self._on_step          # FX hook (simulation stays unaware)
-        self.observation = Observation(self.cfg, bus=self.bus)
+        logger = None
+        if self.record:
+            from countershift.telemetry.logger import FightLogger
+
+            log_root = Path(self.cfg.get("telemetry.log.out_dir", "data/fights"))
+            fight_id = f"human_{self.policy_name}_{self.seed}"
+            logger = FightLogger(
+                log_root,
+                fight_id,
+                {
+                    "fight_id": fight_id,
+                    "seed": self.seed,
+                    "policy": self.policy_name,
+                    "player_kind": self.player_kind,
+                    "config_hash": self.cfg.cfg_hash(),
+                    "feature_schema": self.cfg.get("meta.feature_schema", "1.1.0"),
+                },
+            )
+        self.observation = Observation(self.cfg, bus=self.bus, logger=logger)
         self.observation.attach(fight)
         if not self.debug_policy:
             policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
             controller = AIController(
                 fight, policy,
                 PolicyGuard(GuardConfig.from_config(self.cfg)),
-                # The real telemetry/classifier source can be inserted here once its
-                # FeatureVector/StyleEstimate contract is finalized. UNKNOWN is the
-                # specified safe behavior during that integration gap.
-                FakeStyleSource([]), self.cfg,
+                self.observation, self.cfg,
             )
             fight.attach_ai(controller)
             self.ai_controller = controller
@@ -219,6 +236,10 @@ class App:
 
     def _restart(self) -> None:
         self.seed += 1
+        if hasattr(self, "observation"):
+            if self.record:
+                self.observation.close({"outcome": "restarted"})
+            self.observation.detach()
         self.bus.reset()
         self.fx.clear()
         self.fight = self._new_fight()
@@ -249,6 +270,11 @@ class App:
                     steps += 1
                     if not alive or self.fight.is_over:
                         self.result = self.fight.result()
+                        if self.record:
+                            self.observation.close({
+                                "outcome": self.result.outcome.value,
+                                "duration": self.result.duration,
+                            })
                         break
                 self.fx.update(self.fight.clock.now)
 
@@ -280,7 +306,16 @@ class App:
         self.logical.blit(scaled, (0, 0))
 
         # HUD draws in logical space, unshaken — the interface must never wobble
-        self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": self.observation.confidence})
+        decision = self.ai_controller.last_decision if self.ai_controller else None
+        ai_state = {
+            "style": self._style(),
+            "confidence": self.observation.confidence,
+            "policy": self.fight.policy,
+            "reason": decision.reason if decision else "observing",
+            "features": self.observation.last_features.values,
+            "guard": self.ai_controller.guard.stats() if self.ai_controller else {},
+        }
+        self.hud.draw(self.logical, snap, ai_state)
         self._draw_callout(snap)
 
         if self.result is not None:
