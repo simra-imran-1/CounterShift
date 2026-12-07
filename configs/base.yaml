@@ -34,6 +34,7 @@ display:
   show_fps: false
   show_debug_hud: false          # F1 toggles at runtime
   screen_shake: true             # accessibility + projector safety
+  fx_enabled: true
   damage_numbers: true
   hitstop: true
 

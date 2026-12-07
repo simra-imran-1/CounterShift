@@ -22,10 +22,24 @@ def main() -> int:
     from countershift.core.config import load_config
     from countershift.modeling.dataset import CorpusBuilder, CorpusSpec
     from countershift.play.corpus import SimulatedCorpusRunner
-    parser = argparse.ArgumentParser(); parser.add_argument("--fights", type=int, default=400); parser.add_argument("--seed", type=int, default=0); parser.add_argument("--out", default="assets/data")
-    args = parser.parse_args(); cfg = load_config(); spec = CorpusSpec(seed=args.seed, n_fights=args.fights)
-    frame = CorpusBuilder().build(spec, SimulatedCorpusRunner(cfg)); out = Path(args.out) / "corpus_v1.1.0.csv"; CorpusBuilder.write(frame, out)
-    print(frame["style_label"].value_counts().to_string()); return 0
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fights", type=int, default=400)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--out", default="assets/data")
+    parser.add_argument("--config", default="base")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
+    spec = CorpusSpec(seed=args.seed, n_fights=args.fights,
+                      fight_seconds=float(cfg.get("modeling.corpus.fight_seconds", 45)),
+                      blend_max=float(cfg.get("modeling.corpus.blend_max", .5)),
+                      jitter=bool(cfg.get("modeling.corpus.jitter", True)))
+    frame = CorpusBuilder().build(spec, SimulatedCorpusRunner(cfg))
+    schema = cfg.get("meta.feature_schema", "1.1.0")
+    out = Path(args.out) / f"corpus_v{schema}.parquet"
+    written = CorpusBuilder.write(frame, out)
+    print(f"wrote {written}")
+    print(frame["style_label"].value_counts().to_string())
+    return 0
 
 
 if __name__ == "__main__":

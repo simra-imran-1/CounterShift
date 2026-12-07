@@ -25,6 +25,17 @@ from pathlib import Path
 
 from countershift.core.config import Config
 from countershift.play.fight import FightResult
+from countershift.core.types import Outcome
+from countershift.core.config import load_config
+from countershift.core.events import EventBus
+from countershift.core.rng import Rng
+from countershift.play.ai_controller import AIController
+from countershift.play.bots import BotFactory
+from countershift.play.fight import Fight
+from countershift.play.observation import Observation
+from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
+from countershift.telemetry.features import FEATURE_SCHEMA_VERSION
+import json
 
 
 @dataclass
@@ -56,16 +67,86 @@ class Session:
     def __init__(self, cfg: SessionConfig, game_cfg: Config | None = None) -> None:
         self.cfg = cfg
         self.game_cfg = game_cfg
-        self.history: list[FightResult] = field(default_factory=list)  # type: ignore[assignment]
+        self.history: list[FightResult] = []
+        self.game_cfg = game_cfg or load_config("base")
+        self.policy = PolicyFactory.build(cfg.policy_kind, self.game_cfg, seed=cfg.seed)
+        if cfg.persist_policy and Path(cfg.policy_path).exists():
+            try:
+                saved = json.loads(Path(cfg.policy_path).read_text(encoding="utf-8"))
+                if "schema" in saved or "policy_state" in saved:
+                    self.load(Path(cfg.policy_path))
+                elif hasattr(self.policy, "load"):
+                    self.policy.load(cfg.policy_path)
+            except (OSError, json.JSONDecodeError):
+                pass
 
     def run(self) -> list[FightResult]:
-        raise NotImplementedError("Session.run")
+        for index in range(self.cfg.fights):
+            seed = self.cfg.seed + index
+            bus = EventBus()
+            player = None
+            if self.cfg.player_kind != "human":
+                player = BotFactory.build(self.cfg.player_kind, Rng(seed, "session/bot"), self.game_cfg)
+            fight = Fight(self.game_cfg, bus=bus, player_controller=player,
+                          player_kind=self.cfg.player_kind, policy=self.cfg.policy_kind,
+                          seed=seed, fight_id=f"session_{seed:06d}")
+            observation = Observation(self.game_cfg, bus=bus)
+            observation.attach(fight)
+            controller = AIController(fight, self.policy,
+                                      PolicyGuard(GuardConfig.from_config(self.game_cfg)),
+                                      observation, self.game_cfg)
+            fight.attach_ai(controller)
+            result = fight.run()
+            self.history.append(result)
+            if self.cfg.persist_policy:
+                self.save(Path(self.cfg.policy_path))
+        return self.history
 
     def summary(self) -> dict:
-        raise NotImplementedError
+        if not self.history:
+            return {"fights": 0, "boss_win_rate": 0.0, "player_win_rate": 0.0,
+                    "mean_duration": 0.0}
+        return {"fights": len(self.history),
+                "boss_win_rate": sum(r.outcome.value == "boss_win" for r in self.history) / len(self.history),
+                "player_win_rate": sum(r.outcome.value == "player_win" for r in self.history) / len(self.history),
+                "mean_duration": sum(r.duration for r in self.history) / len(self.history)}
 
     def save(self, path: Path | None = None) -> None:
-        raise NotImplementedError
+        target = Path(path or self.cfg.policy_path)
+        payload = {"schema": FEATURE_SCHEMA_VERSION, "policy_kind": self.cfg.policy_kind,
+                   "session": self.summary(), "history": [
+                       {"seed": r.seed, "outcome": r.outcome.value, "duration": r.duration}
+                       for r in self.history]}
+        if hasattr(self.policy, "snapshot_state"):
+            payload["policy_state"] = self.policy.snapshot_state()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp.replace(target)
 
     def load(self, path: Path | None = None) -> None:
-        raise NotImplementedError
+        target = Path(path or self.cfg.policy_path)
+        payload = json.loads(target.read_text(encoding="utf-8"))
+        if payload.get("schema") != FEATURE_SCHEMA_VERSION:
+            raise ValueError("session feature schema mismatch")
+        if payload.get("policy_kind", self.cfg.policy_kind) != self.cfg.policy_kind:
+            raise ValueError("session policy kind mismatch")
+        self.history = [
+            FightResult(
+                seed=int(item.get("seed", 0)),
+                policy=self.cfg.policy_kind,
+                outcome=Outcome(str(item.get("outcome", Outcome.DRAW.value))),
+                duration=float(item.get("duration", 0.0)),
+            )
+            for item in payload.get("history", [])
+        ]
+        state = payload.get("policy_state")
+        if state is not None and hasattr(self.policy, "table"):
+            if self.cfg.policy_kind.startswith("bandit"):
+                from countershift.policy.bandit_policy import BanditTable
+                self.policy.table = BanditTable.from_json(state.get("table", {}))
+            elif self.cfg.policy_kind == "q_learning":
+                from countershift.policy.qlearning import QTable
+                self.policy.table = QTable.from_json(state.get("table", {}))
+                self.policy.epsilon = float(state.get("epsilon", self.policy.eps0))
+                self.policy.fight_index = int(state.get("fight_index", 0))

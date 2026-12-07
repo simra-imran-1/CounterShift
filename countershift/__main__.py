@@ -186,6 +186,8 @@ def _cmd_eval(args) -> int:
         policies=list(args.policies or cfg.get("evaluation.policies", [])),
         bots=list(args.bots or cfg.get("evaluation.bots", [])),
         seeds=list(range(args.seeds)), workers=args.workers,
+        max_fight_seconds=float(cfg.get("evaluation.max_fight_seconds", 90.0)),
+        save_logs=bool(cfg.get("evaluation.save_logs", True)), config_path=args.config,
         out_dir=str(cfg.get("evaluation.out_dir", "data/sweeps")),
     )
     print(summarize(SweepRunner(spec).run()).to_string(index=False))
@@ -215,8 +217,29 @@ def _cmd_figures(args) -> int:
 
 
 def _cmd_replay(args) -> int:
-    """TODO(build): ReplaySource + App at the requested speed."""
-    raise NotImplementedError("countershift replay")
+    """Replay a trace through the deterministic headless simulation.
+
+    The GUI can be layered on later; the important public guarantee is that a replay
+    consumes the recorded intents in order and produces a normal FightResult.
+    """
+    from pathlib import Path
+    from countershift.core.config import load_config
+    from countershift.core.events import EventBus
+    from countershift.play.fight import Fight
+    from countershift.play.replay import ReplaySource
+
+    source = ReplaySource(Path(args.file))
+    cfg = load_config(args.config)
+    fight = Fight(cfg, bus=EventBus(), player_controller=source,
+                  player_kind=source.header.player_kind, policy=source.header.policy,
+                  seed=source.header.seed)
+    while fight.step():
+        if (source.frames and source.index >= len(source.frames)
+                and fight.clock.now > source.frames[-1]["t"] + fight.clock.dt):
+            break
+    result = fight.result()
+    print(f"{result.outcome.value} after {result.duration:.3f}s")
+    return 0
 
 
 def _cmd_selftest(args) -> int:

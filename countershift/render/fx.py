@@ -111,6 +111,11 @@ class FxManager:
     def hitstop_active(self, now: float) -> bool:
         return now < self._hitstop_until
 
+    def advance_real_time(self, dt: float) -> None:
+        """Advance time-based FX while simulation time is intentionally frozen."""
+        self._hitstop_until -= max(0.0, dt)
+        self._shake_until -= max(0.0, dt)
+
     def shake_offset(self, now: float) -> Vec2:
         if self._shake_amp <= 0.0 or now > self._shake_until:
             return (0.0, 0.0)

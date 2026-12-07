@@ -99,20 +99,31 @@ class ChaseMode(BossModeBase):
 
     def on_enter(self, ctx: ModeContext) -> None:
         ctx.state.clear()
-        ctx.state.update({"phase": "approach", "t": 0.0})
+        ctx.state.update({"phase": "approach", "t": 0.0, "last_dist": None, "retreat_t": 0.0})
 
     def tick(self, ctx: ModeContext, dt: float) -> BossMode | None:
         s, boss_stats = ctx.state, ctx.boss.stats
         s["t"] = max(0.0, s["t"] - dt)
         dist = self.distance_to_player(ctx)
+        last_dist = s.get("last_dist")
+        if last_dist is not None and dist > last_dist + 1e-3:
+            s["retreat_t"] += dt
+        else:
+            s["retreat_t"] = max(0.0, s["retreat_t"] - dt)
+        s["last_dist"] = dist
 
         if s["phase"] == "approach":
+            if s["retreat_t"] >= boss_stats.retreat_patience:
+                return BossMode.REPOSITION
             self.face_and_close(ctx, boss_stats.chase_speed, dt)
             if dist <= boss_stats.melee_range:
                 s["phase"] = "windup"
                 s["t"] = boss_stats.melee_windup
                 ctx.boss.halt()
-                ctx.boss.start_telegraph(boss_stats.melee_windup)
+                if ctx.boss.next_windup_required:
+                    ctx.boss.start_telegraph(boss_stats.melee_windup)
+                else:
+                    s["t"] = 0.0
             return None
 
         if s["phase"] == "windup":
@@ -185,7 +196,10 @@ class RangedMode(BossModeBase):
         if s["fire_cd"] <= 0.0:
             s["phase"] = "windup"
             s["t"] = bs.fire_windup
-            ctx.boss.start_telegraph(bs.fire_windup)
+            if ctx.boss.next_windup_required:
+                ctx.boss.start_telegraph(bs.fire_windup)
+            else:
+                s["t"] = 0.0
         return None
 
 
@@ -261,7 +275,10 @@ class SlamMode(BossModeBase):
         boss = ctx.boss
         ctx.state.clear()
         ctx.state.update({"phase": "windup", "t": boss.stats.slam_windup})
-        boss.start_telegraph(boss.stats.slam_windup)
+        if boss.next_windup_required:
+            boss.start_telegraph(boss.stats.slam_windup)
+        else:
+            ctx.state["t"] = 0.0
         boss.halt()
 
     def tick(self, ctx: ModeContext, dt: float) -> BossMode | None:
@@ -274,6 +291,11 @@ class SlamMode(BossModeBase):
             if s["t"] <= 0.0:
                 ctx.slam_impact(bs.slam_radius, bs.slam_damage, bs.slam_knockback)
                 boss.slam_cd = bs.slam_cooldown
+                s["phase"], s["t"] = "active", bs.slam_active
+            return None
+
+        if s["phase"] == "active":
+            if s["t"] <= 0.0:
                 s["phase"], s["t"] = "recovery", bs.slam_recovery
             return None
 

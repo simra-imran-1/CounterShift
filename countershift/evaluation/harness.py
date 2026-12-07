@@ -60,6 +60,7 @@ class SweepSpec:
     out_dir: str = "data/sweeps"
     workers: int = 1                 # >1 -> multiprocessing
     save_logs: bool = True           # False for pure number-crunching speed
+    config_path: str = "configs/base.yaml"
 
     def cells(self) -> int:
         return len(self.policies) * len(self.bots) * len(self.seeds)
@@ -79,7 +80,8 @@ class SweepRunner:
         self.spec = spec
 
     def run(self) -> pd.DataFrame:
-        cells = [(policy, bot, seed, self.spec.max_fight_seconds)
+        cells = [(policy, bot, seed, self.spec.max_fight_seconds,
+                  self.spec.config_path, self.spec.save_logs, self.spec.out_dir)
                  for policy in self.spec.policies
                  for bot in self.spec.bots
                  for seed in self.spec.seeds]
@@ -103,6 +105,7 @@ class SweepRunner:
             "workers": self.spec.workers,
             "cells": len(cells),
             "style_source": "telemetry_rule_classifier",
+            "config_path": self.spec.config_path,
         }, indent=2), encoding="utf-8")
         return frame
 
@@ -116,40 +119,74 @@ class SweepRunner:
 
     @staticmethod
     def _run_cell(policy: str, bot: str, seed: int,
-                  max_fight_seconds: float = 90.0) -> dict:
-        from countershift.core.config import load_config
-        cfg = load_config("base")
+                  max_fight_seconds: float = 90.0, config_path: str = "configs/base.yaml",
+                  save_logs: bool = False, out_dir: str = "data/sweeps") -> dict:
+        from countershift.core.config import Config, repo_root
+        config_file = Path(config_path)
+        if not config_file.is_absolute():
+            config_file = repo_root() / config_file
+        if not config_file.exists():
+            config_file = repo_root() / "configs" / (config_path if str(config_path).endswith((".yaml", ".yml"))
+                                                       else f"{config_path}.yaml")
+        base_file = repo_root() / "configs" / "base.yaml"
+        cfg = Config.load_merged(base_file, config_file) if config_file != base_file else Config.load(base_file)
         rng = Rng(seed, "evaluation")
         player = BotFactory.build(bot, rng.fork("bot"), cfg)
         fight = Fight(cfg, clock=None, bus=EventBus(), player_controller=player,
-                      player_kind=bot, policy=policy, seed=seed)
+                      player_kind=bot, policy=policy, seed=seed,
+                      fight_id=f"{policy}_{bot}_{seed}", max_seconds=max_fight_seconds)
         policy_obj = PolicyFactory.build(policy, cfg, seed=seed)
-        observation = Observation(cfg, bus=fight.bus, style_true=bot)
+        style_true = {"rusher": "aggressive", "kiter": "hit_and_run", "camper": "defensive"}.get(bot, "")
+        from countershift.telemetry.logger import FightLogger
+        logger = None
+        if save_logs:
+            log_root = Path(out_dir) / "logs"
+            logger = FightLogger(log_root, fight.fight_id or f"{policy}_{bot}_{seed}", {
+                "fight_id": fight.fight_id or f"{policy}_{bot}_{seed}", "seed": seed,
+                "policy": policy, "player_kind": bot, "style_true": style_true,
+                "config_hash": cfg.cfg_hash(), "feature_schema": cfg.get("meta.feature_schema", "1.1.0"),
+            })
+        observation = Observation(cfg, bus=fight.bus, style_true=style_true, logger=logger)
         observation.attach(fight)
         controller = AIController(fight, policy_obj,
                                   PolicyGuard(GuardConfig.from_config(cfg)),
                                   observation, cfg)
         fight.attach_ai(controller)
         result = fight.run(max_seconds=max_fight_seconds)
+        stats = controller.guard.stats()
         row = {"policy": policy, "bot": bot, "seed": seed,
                "outcome": result.outcome.value, "duration": result.duration,
                "boss_dmg": result.damage_dealt, "player_dmg": result.damage_taken,
-               "switches": result.switches, "mode_counts": result.mode_counts}
+               "switches": result.switches, "mode_counts": result.mode_counts,
+               "style_counts": result.style_counts,
+               "guard_blocks": sum(v for k, v in stats.items() if k not in {"accepted", "decisions", "explorations", "explore_rate"}),
+               "guard_accepted": stats.get("accepted", 0),
+               "converge_time": controller.converge_time,
+               "style_acc": controller.style_correct / controller.style_observations if controller.style_observations else 0.0,
+               "counter_accuracy": controller.counter_matches / controller.counter_decisions if controller.counter_decisions else 0.0,
+               "aborted": False, "error": ""}
         row["damage_ratio"] = result.damage_dealt / result.damage_taken if result.damage_taken else 0.0
-        row["guard_accepted"] = controller.guard.stats().get("accepted", 0)
-        row["explore_rate"] = controller.guard.stats().get("explore_rate", 0.0)
+        row["explore_rate"] = stats.get("explore_rate", 0.0)
+        import math
+        total_mode = sum(result.mode_counts.values())
+        row["mode_entropy"] = (-sum((v / total_mode) * math.log(v / total_mode)
+                                     for v in result.mode_counts.values() if v > 0)
+                                if total_mode else 0.0)
         row["style_source"] = "telemetry_rule_classifier"
+        if logger:
+            logger.close({"outcome": result.outcome.value, "duration": result.duration,
+                          "damage_dealt": result.damage_dealt, "damage_taken": result.damage_taken})
         return row
 
 
-def _run_cell_safe(cell: tuple[str, str, int, float]) -> dict:
+def _run_cell_safe(cell: tuple) -> dict:
     """Pickle-safe worker wrapper that records failures as evidence rows."""
-    policy, bot, seed, max_seconds = cell
+    policy, bot, seed, max_seconds, config_path, save_logs, out_dir = cell
     try:
-        return SweepRunner._run_cell(policy, bot, seed, max_seconds)
+        return SweepRunner._run_cell(policy, bot, seed, max_seconds, config_path, save_logs, out_dir)
     except Exception as exc:
         return {"policy": policy, "bot": bot, "seed": seed,
-                "outcome": "aborted", "error": str(exc)}
+                "outcome": "aborted", "error": str(exc), "aborted": True}
 
 
 class LearningCurveRunner:
@@ -165,16 +202,29 @@ class LearningCurveRunner:
 
     def run(self, policy_kind: str, bot: str, fights: int = 30, seed: int = 0,
             checkpoint_every: int = 5,
-            checkpoint_dir: str | Path = "data/checkpoints") -> pd.DataFrame:
+            checkpoint_dir: str | Path = "data/checkpoints",
+            config_path: str = "configs/base.yaml") -> pd.DataFrame:
         rows = []
         policy_obj = None
         for index in range(fights):
-            cfg = Config.load("configs/base.yaml")
+            from countershift.core.config import repo_root
+            requested = Path(config_path)
+            if not requested.is_absolute():
+                requested = repo_root() / requested
+            if not requested.exists():
+                requested = repo_root() / "configs" / (config_path if str(config_path).endswith((".yaml", ".yml"))
+                                                         else f"{config_path}.yaml")
+            base = repo_root() / "configs" / "base.yaml"
+            cfg = Config.load_merged(base, requested) if requested != base else Config.load(base)
             rng = Rng(seed + index, "curve")
             player = BotFactory.build(bot, rng.fork("bot"), cfg)
             fight = Fight(cfg, bus=EventBus(), player_controller=player,
                           player_kind=bot, policy=policy_kind, seed=seed + index)
-            policy_obj = policy_obj or PolicyFactory.build(policy_kind, cfg, seed=seed)
+            if policy_obj is None:
+                policy_obj = PolicyFactory.build(policy_kind, cfg, seed=seed)
+                persist = cfg.get(f"policy.{('bandit' if policy_kind.startswith('bandit') else 'qlearning')}.persist", "")
+                if persist and Path(persist).exists() and hasattr(policy_obj, "load"):
+                    policy_obj.load(persist)
             observation = Observation(cfg, bus=fight.bus, style_true=bot)
             observation.attach(fight)
             controller = AIController(fight, policy_obj,
@@ -189,6 +239,9 @@ class LearningCurveRunner:
                          "guard_accepted": controller.guard.stats().get("accepted", 0),
                          "explore_rate": controller.guard.stats().get("explore_rate", 0.0),
                          "style_source": "telemetry_rule_classifier"})
+            persist = cfg.get(f"policy.{('bandit' if policy_kind.startswith('bandit') else 'qlearning')}.persist", "")
+            if persist and hasattr(policy_obj, "save"):
+                policy_obj.save(str(persist))
             if checkpoint_every > 0 and (index + 1) % checkpoint_every == 0 \
                     and hasattr(policy_obj, "save"):
                 target = Path(checkpoint_dir) / f"{policy_kind}_{bot}_{index + 1}.json"

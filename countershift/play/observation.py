@@ -63,8 +63,12 @@ class Observation:
         fight.on_telemetry_tick = self.on_tick
 
     def update(self, world: WorldSnapshot):  # noqa: ARG002
-        """Return the latest classifier result for ``AIController``."""
-        return self.style, self.confidence, self.last_features
+        """Return ``(style, stable_hold_seconds, features)`` for the controller.
+
+        Confidence remains available as ``self.confidence`` for HUD and telemetry;
+        the positional value consumed by the guard is the stable style age.
+        """
+        return self.style, self.hold_time, self.last_features
 
     def on_tick(self, snap, dt) -> None:  # noqa: ANN001
         if self._old_callback:
@@ -93,7 +97,10 @@ class Observation:
         if self.style != before:
             self.bus.emit(ev_style_update(snap.t, self.style, self.confidence, fv.values))
         if self.logger:
-            self.logger.log_features(fv, snap.boss.mode.value, self.style.value)
+            self.logger.log_features(
+                fv, snap.boss.mode.value, self.style.value,
+                style_conf=self.confidence, player_hp=snap.player.hp, boss_hp=snap.boss.hp,
+            )
 
     def latest_counts(self) -> dict[str, float]:
         return self.tracker.latest_counts()

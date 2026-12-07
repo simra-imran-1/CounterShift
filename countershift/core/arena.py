@@ -97,7 +97,41 @@ class Arena:
         """
         new_x = pos[0] + vel[0] * dt
         new_y = pos[1] + vel[1] * dt
-        return self.bounds.clamp((new_x, new_y), radius)
+        current = self.bounds.clamp(pos, radius)
+        x_candidate = self.bounds.clamp((new_x, current[1]), radius)
+        x_candidate = (self._resolve_axis(current[0], x_candidate[0], current[1], radius, axis=0), current[1])
+        y_candidate = self.bounds.clamp((x_candidate[0], new_y), radius)
+        y_candidate = (x_candidate[0], self._resolve_axis(current[1], y_candidate[1], x_candidate[0], radius, axis=1))
+        return y_candidate
+
+    def _resolve_axis(self, start: float, end: float, fixed: float,
+                      radius: float, *, axis: int) -> float:
+        """Stop an axis move at the first expanded obstacle, avoiding tunnelling."""
+        result = end
+        for obstacle in self.obstacles:
+            expanded = Rect(obstacle.x - radius, obstacle.y - radius,
+                            obstacle.w + 2 * radius, obstacle.h + 2 * radius)
+            if axis == 0:
+                crosses = expanded.y <= fixed <= expanded.bottom
+                if not crosses:
+                    continue
+                if end > start and start <= expanded.x <= end:
+                    result = min(result, expanded.x)
+                elif end < start and start >= expanded.right >= end:
+                    result = max(result, expanded.right)
+            else:
+                crosses = expanded.x <= fixed <= expanded.right
+                if not crosses:
+                    continue
+                if end > start and start <= expanded.y <= end:
+                    result = min(result, expanded.y)
+                elif end < start and start >= expanded.bottom >= end:
+                    result = max(result, expanded.bottom)
+        return result
+
+    def _hits_obstacle(self, p: Vec2, radius: float) -> bool:
+        return any(Rect(o.x - radius, o.y - radius, o.w + 2 * radius,
+                        o.h + 2 * radius).contains(p) for o in self.obstacles)
 
     def clamp_point(self, p: Vec2, radius: float = 0.0) -> Vec2:
         return self.bounds.clamp(p, radius)

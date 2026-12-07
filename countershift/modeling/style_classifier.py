@@ -102,38 +102,65 @@ class RuleClassifier:
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
         if not features.is_ready():
-            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in (PlayerStyle.AGGRESSIVE, PlayerStyle.DEFENSIVE, PlayerStyle.HIT_AND_RUN, PlayerStyle.UNKNOWN)}, {})
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0,
+                                 {style: 0.0 for style in PlayerStyle}, {})
         v = features.values
-        scores = {PlayerStyle.AGGRESSIVE: 0.0, PlayerStyle.DEFENSIVE: 0.0, PlayerStyle.HIT_AND_RUN: 0.0}
+        scores = {style: 0.0 for style in PlayerStyle}
         hit_and_run_threshold = self.thresholds.get("hit_and_run", 0.35)
+        confidence = 0.0
         if (v["attack_rate"] >= self.thresholds.get("aggressive_attack_rate", 1.5)
                 and v["avg_distance"] < self.thresholds.get("aggressive_distance", 150)
                 and v["hit_and_run_index"] < hit_and_run_threshold):
-            style = PlayerStyle.AGGRESSIVE; confidence = .8
+            style = PlayerStyle.AGGRESSIVE
+            attack_margin = v["attack_rate"] / max(
+                self.thresholds.get("aggressive_attack_rate", 1.5), 1e-9)
+            distance_margin = self.thresholds.get("aggressive_distance", 150) / max(
+                v["avg_distance"], 1e-9)
+            confidence = 0.5 + 0.5 * min(1.0, (attack_margin + distance_margin) / 2.0)
         elif v["hit_and_run_index"] >= self.thresholds.get("hit_and_run", .35):
-            style = PlayerStyle.HIT_AND_RUN; confidence = .75
+            style = PlayerStyle.HIT_AND_RUN
+            margin = v["hit_and_run_index"] / max(hit_and_run_threshold, 1e-9)
+            confidence = 0.5 + 0.5 * min(1.0, margin)
         elif (v["avg_distance"] >= self.thresholds.get("defensive_distance", 250)
               and v["attack_rate"] < self.thresholds.get("defensive_attack_rate", 0.8)):
-            style = PlayerStyle.DEFENSIVE; confidence = .75
+            style = PlayerStyle.DEFENSIVE
+            distance_margin = v["avg_distance"] / max(
+                self.thresholds.get("defensive_distance", 250), 1e-9)
+            attack_margin = self.thresholds.get("defensive_attack_rate", 0.8) / max(
+                v["attack_rate"], 1e-9)
+            confidence = 0.5 + 0.5 * min(1.0, (distance_margin + attack_margin) / 2.0)
         else:
-            style = PlayerStyle.UNKNOWN; confidence = .3
+            style = PlayerStyle.UNKNOWN
         if (style != PlayerStyle.UNKNOWN
                 and confidence < self.thresholds.get("unknown_floor", 0.0)):
             style, confidence = PlayerStyle.UNKNOWN, 0.0
-        scores[style] = confidence if style != PlayerStyle.UNKNOWN else 0.0
+        scores[style] = confidence
+        if style != PlayerStyle.UNKNOWN:
+            scores[PlayerStyle.UNKNOWN] = max(0.0, 1.0 - confidence)
         return StyleEstimate(style, confidence, scores, dict(v))
 
     def save(self, path: str) -> None:
         import joblib
+        self.schema_version = FEATURE_SCHEMA_VERSION
         joblib.dump(self, path)
 
     @classmethod
     def load(cls, path):
         import joblib
-        try: return joblib.load(path)
-        except Exception:
-            with open(path, encoding="utf-8") as f: data=json.load(f)
-            return cls(data.get("thresholds", {}))
+        try:
+            value = joblib.load(path)
+            if getattr(value, "schema_version", None) not in (None, FEATURE_SCHEMA_VERSION):
+                raise ValueError("classifier feature schema mismatch")
+            return value
+        except (ValueError, EOFError, ImportError, OSError, ModuleNotFoundError):
+            # Only JSON rule artifacts use the fallback; a stale binary artifact
+            # must not be silently interpreted as a JSON model.
+            if str(path).lower().endswith(".json"):
+                with open(path, encoding="utf-8") as f: data=json.load(f)
+                if data.get("schema_version", FEATURE_SCHEMA_VERSION) != FEATURE_SCHEMA_VERSION:
+                    raise ValueError("classifier feature schema mismatch")
+                return cls(data.get("thresholds", {}))
+            raise
 
 
 # --------------------------------------------------------------------------- #
@@ -158,6 +185,7 @@ class KMeansClusterClassifier:
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> "KMeansClusterClassifier":
         from sklearn.cluster import KMeans
         self.normaliser=Normaliser(); self.normaliser.fit_array(X); self.model = KMeans(n_clusters=self.k, random_state=self.seed, n_init=10).fit(self.normaliser.transform_array(X))
+        self.schema_version = FEATURE_SCHEMA_VERSION
         labels = [PlayerStyle.AGGRESSIVE, PlayerStyle.DEFENSIVE, PlayerStyle.HIT_AND_RUN]
         self.cluster_styles = {}
         for i in range(self.k):
@@ -170,6 +198,11 @@ class KMeansClusterClassifier:
         return self
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
+        if not features.is_ready():
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in PlayerStyle}, {})
+        if not hasattr(self, "model"):
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in PlayerStyle},
+                                 {"warning": "classifier is not fitted"})
         x = np.asarray(self.normaliser.transform(features), dtype=float).reshape(1, -1) if hasattr(self,"normaliser") else np.asarray(features.as_ordered(), dtype=float).reshape(1, -1)
         cluster = int(self.model.predict(x)[0])
         distances = self.model.transform(x)[0]
@@ -179,12 +212,16 @@ class KMeansClusterClassifier:
 
     def save(self, path: str) -> None:
         import joblib
+        self.schema_version = FEATURE_SCHEMA_VERSION
         joblib.dump(self, path)
 
     @classmethod
     def load(cls, path):
         import joblib
-        return joblib.load(path)
+        value = joblib.load(path)
+        if getattr(value, "schema_version", None) != FEATURE_SCHEMA_VERSION:
+            raise ValueError("classifier feature schema mismatch")
+        return value
 
 
 # --------------------------------------------------------------------------- #
@@ -215,9 +252,15 @@ class SupervisedClassifier:
             from sklearn.naive_bayes import GaussianNB
             self.model = GaussianNB()
         self.model.fit(X, y)
+        self.schema_version = FEATURE_SCHEMA_VERSION
         return self
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
+        if not features.is_ready():
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in PlayerStyle}, {})
+        if not hasattr(self, "model"):
+            return StyleEstimate(PlayerStyle.UNKNOWN, 0.0, {style: 0.0 for style in PlayerStyle},
+                                 {"warning": "classifier is not fitted"})
         x = np.asarray(self.normaliser.transform(features), dtype=float).reshape(1, -1) if hasattr(self,"normaliser") else np.asarray(features.as_ordered(), dtype=float).reshape(1, -1)
         probs = self.model.predict_proba(x)[0]
         idx = int(np.argmax(probs)); style = PlayerStyle(str(self.model.classes_[idx]))
@@ -225,12 +268,16 @@ class SupervisedClassifier:
 
     def save(self, path: str) -> None:
         import joblib
+        self.schema_version = FEATURE_SCHEMA_VERSION
         joblib.dump(self, path)
 
     @classmethod
     def load(cls, path: str) -> "SupervisedClassifier":
         import joblib
-        return joblib.load(path)
+        value = joblib.load(path)
+        if getattr(value, "schema_version", None) != FEATURE_SCHEMA_VERSION:
+            raise ValueError("classifier feature schema mismatch")
+        return value
 
 
 # --------------------------------------------------------------------------- #
@@ -282,8 +329,16 @@ class SmoothedStyleEstimator:
             self._hold += elapsed
             if self._stable != PlayerStyle.UNKNOWN:
                 self._stable_confidence = estimate.confidence
-        return StyleEstimate(self._stable, self._stable_confidence,
-                             estimate.scores, estimate.evidence)
+        if self._stable == PlayerStyle.UNKNOWN:
+            return StyleEstimate(self._stable, 0.0,
+                                 {style: 0.0 for style in PlayerStyle}, {})
+        stable_history = [item for item in self._history if item.style == self._stable]
+        stable_confidence = (sum(item.confidence for item in stable_history) /
+                             max(1, len(stable_history)))
+        self._stable_confidence = stable_confidence
+        return StyleEstimate(self._stable, stable_confidence,
+                             {self._stable: stable_confidence},
+                             stable_history[-1].evidence if stable_history else {})
 
     def reset(self) -> None:
         """Clear temporal state at the start of a new fight."""
@@ -313,9 +368,24 @@ class ClassifierFactory:
             if cfg is not None:
                 thresholds.setdefault("unknown_floor", float(cfg.get("modeling.unknown_floor", 0.45)))
             return RuleClassifier(thresholds)
-        if kind == "kmeans": return KMeansClusterClassifier()
-        if kind in ("gnb", "rf"): return SupervisedClassifier(kind)
-        raise ValueError(f"unknown classifier: {kind}")
+        if kind == "kmeans":
+            classifier = KMeansClusterClassifier()
+        elif kind in ("gnb", "rf"):
+            classifier = SupervisedClassifier(kind)
+        else:
+            raise ValueError(f"unknown classifier: {kind}")
+        # A configured artifact is loaded at construction time, not on the first
+        # live prediction.  Missing artifacts intentionally leave a safe, unfitted
+        # classifier whose predictions are UNKNOWN with a diagnostic evidence field.
+        artifact = (cfg.get("modeling.model_path", "models/style_classifier.joblib")
+                    if cfg is not None else "")
+        if artifact:
+            from pathlib import Path
+            path = Path(str(artifact))
+            if path.exists():
+                loader = type(classifier).load
+                classifier = loader(path)
+        return classifier
 
     @staticmethod
     def build_smoothed(kind: str, cfg=None):

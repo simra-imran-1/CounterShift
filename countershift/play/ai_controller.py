@@ -54,6 +54,13 @@ class AIController:
         self._interval_mode_time: dict[BossMode, float] = {}
         self._interval_style_changed = False
         self._interval_last_style: PlayerStyle | None = None
+        self._pending_action: BossMode | None = None
+        self.style_counts: dict[str, int] = {}
+        self.style_correct = 0
+        self.style_observations = 0
+        self.converge_time: float | None = None
+        self.counter_matches = 0
+        self.counter_decisions = 0
         self.policy.reset(fight.seed)
         self.guard.reset()
 
@@ -82,6 +89,9 @@ class AIController:
             fight_won=bool(self.fight.outcome and self.fight.outcome.value == "boss_win"),
             next_style=self.last_style,
             next_phase=self._phase(),
+            boss_phase=self._phase(),
+            accepted_action=self._pending_action,
+            available_actions=tuple(self._available()),
             terminal=terminal,
             style_changed=self._interval_style_changed,
         )
@@ -96,6 +106,7 @@ class AIController:
         self._interval_mode_time.clear()
         self._interval_style_changed = False
         self._interval_last_style = self.last_style
+        self._pending_action = None
 
     def _phase(self) -> int:
         hp = self.fight.boss.hp / max(self.fight.boss.stats.max_hp, 1e-9)
@@ -103,6 +114,16 @@ class AIController:
 
     def on_ai_tick(self, world: WorldSnapshot, dt: float) -> None:
         style, hold_time, features = self.style_source.update(world)
+        self.style_counts[style.value] = self.style_counts.get(style.value, 0) + 1
+        if hasattr(self.fight, "style_counts"):
+            self.fight.style_counts = dict(self.style_counts)
+        if style != PlayerStyle.UNKNOWN and self.converge_time is None:
+            self.converge_time = world.t
+        true_style = getattr(self.style_source, "style_true", "")
+        if true_style and style.value == true_style:
+            self.style_correct += 1
+        if style != PlayerStyle.UNKNOWN:
+            self.style_observations += 1
         self._interval_mode_time[world.boss.mode] = (
             self._interval_mode_time.get(world.boss.mode, 0.0) + dt
         )
@@ -136,11 +157,28 @@ class AIController:
             return
         accepted, reason = self.guard.check(world, decision, hold_time, available=available)
         if accepted is None:
+            feedback = getattr(self.policy, "decision_feedback", None)
+            if feedback:
+                feedback(decision, False)
             return
         if accepted.exploratory:
             self._emit(EventKind.EXPLORATION, mode=accepted.mode.value,
                        policy=accepted.policy_name)
-        if self.fight.request_mode(accepted.mode, accepted.reason):
+        requested = self.fight.request_mode(accepted.mode, accepted.reason,
+                                            windup_required=accepted.requires_windup)
+        if requested:
             self.last_decision = accepted
             self.last_mode = accepted.mode
+            self._pending_action = accepted.mode
+            if accepted.player_style != PlayerStyle.UNKNOWN:
+                from countershift.policy.rule_policy import COUNTER_TABLE
+                self.counter_decisions += 1
+                self.counter_matches += int(accepted.mode == COUNTER_TABLE[accepted.player_style])
+            feedback = getattr(self.policy, "decision_feedback", None)
+            if feedback:
+                feedback(accepted, True)
+        else:
+            feedback = getattr(self.policy, "decision_feedback", None)
+            if feedback:
+                feedback(accepted, False)
 

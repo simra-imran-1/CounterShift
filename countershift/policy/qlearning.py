@@ -80,10 +80,13 @@ class QTable:
 
     def update(self, style: PlayerStyle, bracket: int, mode: BossMode, reward: float,
                next_style: PlayerStyle, next_bracket: int, alpha: float, gamma: float,
-               terminal: bool = False, clip: float = 20.0) -> None:
+               terminal: bool = False, clip: float = 20.0,
+               available: list[BossMode] | tuple[BossMode, ...] | None = None) -> None:
         current = self.q(style, bracket, mode)
+        next_actions = ([action for action in BossMode if action != BossMode.REPOSITION]
+                        if available is None else list(available))
         future = 0.0 if terminal else max(
-            (self.q(next_style, next_bracket, action) for action in BossMode
+            (self.q(next_style, next_bracket, action) for action in next_actions
              if action != BossMode.REPOSITION), default=0.0)
         target = float(reward) + gamma * future
         updated = current + alpha * (target - current)
@@ -142,6 +145,7 @@ class QLearningPolicy:
         self._explorations = 0
         self._decisions = 0
         self._last_state: tuple[PlayerStyle, int, BossMode] | None = None
+        self._proposed_state: tuple[PlayerStyle, int, BossMode] | None = None
 
     def reset(self, fight_seed: int) -> None:
         """Per-fight reset: keep Q values, recompute epsilon for this fight number."""
@@ -152,6 +156,7 @@ class QLearningPolicy:
         self._explorations = 0
         self._decisions = 0
         self._last_state = None
+        self._proposed_state = None
         if not self.table.values:
             self.table.seed_from_rules()
 
@@ -169,12 +174,14 @@ class QLearningPolicy:
         # default and must never create or update a learned state.
         if style == PlayerStyle.UNKNOWN:
             self._last_state = None
-            return Decision(BossMode.CHASE, 1.0, "q: unknown -> chase",
+            self._proposed_state = None
+            target = BossMode.CHASE if BossMode.CHASE in available else available[0]
+            return Decision(target, 1.0, f"q: unknown -> {target.value}",
                             style, self.name)
         effective_style = style
         bracket = self._bracket(world)
         explore = self.rng.chance(self.epsilon)
-        if explore and self._explorations < self.cfg.explore_cap_per_fight * max(self._decisions + 1, 1):
+        if explore and self._explorations + 1 <= self.cfg.explore_cap_per_fight * (self._decisions + 1) + 1e-9:
             mode = self.rng.choice(available)
         else:
             explore = False
@@ -182,13 +189,19 @@ class QLearningPolicy:
         self._decisions += 1
         if explore:
             self._explorations += 1
-        self._last_state = (effective_style, bracket, mode)
+        self._proposed_state = (effective_style, bracket, mode)
         return Decision(mode, 1.0, f"{'explore' if explore else 'q'}: {mode.value}",
                         style, self.name, exploratory=explore)
 
+    def decision_feedback(self, decision: Decision, accepted: bool) -> None:
+        if accepted and self._proposed_state is not None:
+            self._last_state = self._proposed_state
+        elif not accepted:
+            self._proposed_state = None
+
     def observe(self, report: IntervalReport) -> None:
         """One TD update from the interval that just ended."""
-        if self._last_state is None:
+        if self._last_state is None or report.accepted_action is None:
             return
         style, bracket, mode = self._last_state
         self._last_state = None
@@ -197,7 +210,8 @@ class QLearningPolicy:
         next_style = report.next_style if report.next_style in STYLE_BUCKETS else style
         self.table.update(style, bracket, mode, report.reward(self.cfg.weights),
                           next_style, report.next_phase, self.alpha, self.gamma,
-                          terminal=report.terminal, clip=self.cfg.clip)
+                          terminal=report.terminal, clip=self.cfg.clip,
+                          available=report.available_actions)
 
     def snapshot_state(self) -> dict:
         return {"epsilon": self.epsilon, "fight_index": self.fight_index,

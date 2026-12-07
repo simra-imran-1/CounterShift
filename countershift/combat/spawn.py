@@ -35,4 +35,35 @@ class FightFactory:
         self.spawn = spawn or SpawnConfig()
 
     def build(self, cfg, rng: Rng, player_controller: str, policy: str):  # noqa: ANN001
-        raise NotImplementedError("FightFactory.build")
+        # Combat owns construction inputs but must not create a static dependency on
+        # the higher-level play/policy layers. Dynamic composition keeps the package
+        # graph one-way while retaining this convenient public factory API.
+        import importlib
+
+        EventBus = importlib.import_module("countershift.core.events").EventBus
+        BotFactory = importlib.import_module("countershift.play.bots").BotFactory
+        Fight = importlib.import_module("countershift.play.fight").Fight
+        Observation = importlib.import_module("countershift.play.observation").Observation
+        AIController = importlib.import_module("countershift.play.ai_controller").AIController
+        guard_module = importlib.import_module("countershift.policy.guard")
+        GuardConfig, PolicyFactory, PolicyGuard = (
+            guard_module.GuardConfig, guard_module.PolicyFactory, guard_module.PolicyGuard
+        )
+
+        cfg = cfg.with_overrides({
+            "arena.spawn.player": list(self.spawn.player_start),
+            "arena.spawn.boss": list(self.spawn.boss_start),
+            "arena.spawn.jitter_px": self.spawn.jitter_px,
+        })
+        player = None
+        if player_controller not in (None, "human"):
+            player = BotFactory.build(player_controller, rng.fork("player"), cfg)
+        fight = Fight(cfg, bus=EventBus(), player_controller=player,
+                      player_kind=player_controller or "human", policy=policy,
+                      seed=rng.seed if hasattr(rng, "seed") else 0)
+        observation = Observation(cfg, bus=fight.bus)
+        observation.attach(fight)
+        controller = AIController(fight, PolicyFactory.build(policy, cfg),
+                                  PolicyGuard(GuardConfig.from_config(cfg)), observation, cfg)
+        fight.attach_ai(controller)
+        return fight

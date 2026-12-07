@@ -17,17 +17,45 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 def main() -> int:
-    import argparse, json
+    import argparse
+    import json
     from countershift.core.config import load_config
     from countershift.modeling.dataset import CorpusBuilder
+    from countershift.modeling.evaluate_model import evaluate, robustness_curve
     from countershift.modeling.style_classifier import ClassifierFactory
     from countershift.telemetry.features import FEATURE_NAMES
-    parser = argparse.ArgumentParser(); parser.add_argument("--classifier", default="gnb"); parser.add_argument("--corpus", default="assets/data/corpus_v1.1.0.csv"); args = parser.parse_args()
+    from countershift.telemetry.features import FeatureVector
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--classifier", default="gnb", choices=["gnb", "rf", "kmeans", "rule"])
+    parser.add_argument("--corpus", default="assets/data/corpus_v1.1.0.csv")
+    parser.add_argument("--config", default="base")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
     df = CorpusBuilder.load(Path(args.corpus)); train, test = CorpusBuilder.split_by_fight(df); X, y, _ = CorpusBuilder.training_view(train)
-    model = ClassifierFactory.build(args.classifier).fit(X.to_numpy(), y); Path("models").mkdir(exist_ok=True); model.save("models/style_classifier.joblib")
-    if hasattr(model, "normaliser"): model.normaliser.save("models/scaler.json")
-    folds=CorpusBuilder.group_kfold(train, min(5,max(2,train.fight_id.nunique()))) if train.fight_id.nunique() >= 2 else []
-    print(json.dumps({"classifier": args.classifier, "features": list(FEATURE_NAMES), "train_rows": len(X), "test_rows": len(test), "grouped_folds": len(folds)})); return 0
+    model = ClassifierFactory.build(args.classifier, cfg).fit(X.to_numpy(), y)
+    Path("models").mkdir(exist_ok=True)
+    model.save("models/style_classifier.joblib")
+    if hasattr(model, "normaliser"):
+        model.normaliser.save("models/scaler.json")
+    folds = (CorpusBuilder.group_kfold(train, min(5, max(2, train.fight_id.nunique())))
+             if train.fight_id.nunique() >= 2 else [])
+    values = test[list(FEATURE_NAMES)].to_numpy(dtype=float)
+    predictions = [model.predict(FeatureVector(dict(zip(FEATURE_NAMES, row)), 0.0, 1.0, 20)).style.value
+                   for row in values]
+    report = evaluate(test.style_label.to_numpy(), predictions) if len(test) else {}
+    report["classifier"] = args.classifier
+    report["features"] = list(FEATURE_NAMES)
+    report["train_rows"] = len(X)
+    report["test_rows"] = len(test)
+    report["grouped_folds"] = len(folds)
+    Path("reports").mkdir(exist_ok=True)
+    if len(test):
+        robustness = robustness_curve(model, test, [0.0, 0.05, 0.10, 0.20], seed=0)
+        robustness.to_csv("reports/classifier_robustness.csv", index=False)
+        report["robustness"] = robustness.to_dict(orient="records")
+    Path("reports/classifier_eval.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report))
+    return 0
 
 
 if __name__ == "__main__":

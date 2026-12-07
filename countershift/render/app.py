@@ -43,7 +43,7 @@ from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
 from countershift.play.observation import Observation
 from countershift.render.arena_view import ArenaView
 from countershift.render.fx import FxManager
-from countershift.render.hud import ARENA_X, TOP_BAND_H, Hud, HudConfig
+from countershift.render.hud import Hud, HudConfig
 from countershift.render.input import KeyboardSource
 from countershift.render.theme import METRICS, PALETTE, TIMING
 
@@ -74,7 +74,7 @@ class App:
 
         self.bus = EventBus(max_log=10_000)
         self.fx = FxManager(
-            enabled=self.cfg.get("display.screen_shake", True) or True,
+            enabled=bool(self.cfg.get("display.fx_enabled", True)),
             shake_enabled=bool(self.cfg.get("display.screen_shake", True)),
             hitstop_enabled=bool(self.cfg.get("display.hitstop", True)),
         )
@@ -126,6 +126,10 @@ class App:
         self.observation.attach(fight)
         if not self.debug_policy:
             policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+            persist_key = "policy.bandit.persist" if self.policy_name.startswith("bandit") else "policy.qlearning.persist"
+            persist_path = self.cfg.get(persist_key, "")
+            if persist_path and Path(persist_path).exists() and hasattr(policy, "load"):
+                policy.load(persist_path)
             controller = AIController(
                 fight, policy,
                 PolicyGuard(GuardConfig.from_config(self.cfg)),
@@ -216,7 +220,7 @@ class App:
                     self.hud.cfg.show_debug = not self.hud.cfg.show_debug
                 elif ev.key == pygame.K_F2:
                     self.debug_policy = not self.debug_policy
-                    self.fight.policy = ("debug_cycle" if self.debug_policy else "manual")
+                    self._set_brain(self.debug_policy)
                 elif ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4) \
                         and self.debug_policy:
                     mode = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD,
@@ -225,6 +229,20 @@ class App:
             if ev.type == pygame.VIDEORESIZE:
                 self.arena_view = self._make_view()
         return True
+
+    def _set_brain(self, debug: bool) -> None:
+        """Attach exactly one driver: debug cycling or the configured AI brain."""
+        self.debug_policy = debug
+        self.fight.on_ai_tick = None
+        self.ai_controller = None
+        if debug:
+            self.fight.policy = "debug_cycle"
+            return
+        policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+        self.ai_controller = AIController(
+            self.fight, policy, PolicyGuard(GuardConfig.from_config(self.cfg)),
+            self.observation, self.cfg)
+        self.fight.attach_ai(self.ai_controller)
 
     def _aim_from_mouse(self) -> None:
         mx, my = pygame.mouse.get_pos()
@@ -263,6 +281,11 @@ class App:
                 accumulator += dt
                 steps = 0
                 while accumulator >= fixed_dt and steps < 5:
+                    if self.fx.hitstop_active(self.fight.clock.now):
+                        self.fx.advance_real_time(fixed_dt)
+                        accumulator -= fixed_dt
+                        steps += 1
+                        continue
                     intent = self.keyboard.poll(fixed_dt, self.fight.snapshot())
                     self._debug_brain(fixed_dt)
                     alive = self.fight.step(intent)
@@ -270,6 +293,12 @@ class App:
                     steps += 1
                     if not alive or self.fight.is_over:
                         self.result = self.fight.result()
+                        if self.ai_controller is not None:
+                            persist_key = ("policy.bandit.persist" if self.policy_name.startswith("bandit")
+                                           else "policy.qlearning.persist")
+                            persist_path = self.cfg.get(persist_key, "")
+                            if persist_path and hasattr(self.ai_controller.policy, "save"):
+                                self.ai_controller.policy.save(persist_path)
                         if self.record:
                             self.observation.close({
                                 "outcome": self.result.outcome.value,
@@ -279,7 +308,6 @@ class App:
                 self.fx.update(self.fight.clock.now)
 
             self._render()
-            self.render_clock.tick(60)
 
         pygame.quit()
         return self.result

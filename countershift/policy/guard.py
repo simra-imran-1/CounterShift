@@ -99,12 +99,9 @@ class PolicyGuard:
                 and style_hold_time < self.cfg.min_style_hold_seconds):
             return block("style_hold")
         damage_modes = {BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM}
-        if decision.mode in damage_modes and self._last_mode == decision.mode:
-            self._same_streak += 1
-        else:
-            self._same_streak = 1
+        prospective_streak = self._same_streak + 1 if self._last_mode == decision.mode else 1
         if (decision.mode in damage_modes
-                and self._same_streak > self.cfg.max_same_mode_streak):
+                and prospective_streak > self.cfg.max_same_mode_streak):
             alternate = next((m for m in available if m in damage_modes and m != decision.mode), None)
             if alternate is None:
                 return block("streak")
@@ -113,15 +110,21 @@ class PolicyGuard:
                                 decision.player_style, decision.policy_name,
                                 decision.exploratory)
             self._counts["streak"] = self._counts.get("streak", 0) + 1
+            prospective_streak = self._same_streak + 1 if self._last_mode == alternate else 1
         if decision.mode not in available:
             return block("unavailable")
         if decision.exploratory:
-            cap = self.cfg.exploration_cap_per_fight * max(self._decisions + 1, 1)
-            if self._explorations >= cap:
+            cap = self.cfg.exploration_cap_per_fight * (self._decisions + 1)
+            if self._explorations + 1 > cap + 1e-9:
                 return block("explore_cap")
         self._decisions += 1
         if decision.exploratory:
             self._explorations += 1
+        self._same_streak = prospective_streak if decision.mode in damage_modes else 0
+        if decision.mode in damage_modes:
+            decision = Decision(decision.mode, decision.confidence, decision.reason,
+                                decision.player_style, decision.policy_name,
+                                decision.exploratory, self.cfg.damage_mode_windup_required)
         self._last_mode = decision.mode
         self._counts["accepted"] = self._counts.get("accepted", 0) + 1
         return decision, "accepted"

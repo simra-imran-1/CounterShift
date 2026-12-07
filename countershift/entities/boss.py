@@ -168,6 +168,7 @@ class Boss:
         self.pending_switch: BossMode | None = None
         self.switch_count: int = 0
         self.min_next_windup: float = 0.0
+        self.next_windup_required: bool = True
 
     # --- mode control -------------------------------------------------------
     def set_mode(self, mode: BossMode, reason: str = "") -> bool:
@@ -295,6 +296,7 @@ class Boss:
         self.slam_cd = self.vulnerable_t = self.shield_blocked = 0.0
         self.shield_hp_mult = 1.0
         self.switch_count = 0
+        self.next_windup_required = True
 
     # --- readouts -----------------------------------------------------------
     @property

@@ -140,8 +140,10 @@ def paired_delta(df: pd.DataFrame, static_policy: str, adaptive_policy: str,
     right = df[df["policy"] == adaptive_policy].copy().set_index(keys)
     left["_metric"] = values(left.reset_index()).to_numpy()
     right["_metric"] = values(right.reset_index()).to_numpy()
-    joined = left[["_metric"]].join(right[["_metric"]], lsuffix="_static",
-                                    rsuffix="_adaptive", how="inner")
+    joined = left[["_metric"]].merge(
+        right[["_metric"]], left_index=True, right_index=True,
+        suffixes=("_static", "_adaptive"), how="inner",
+    )
     deltas = joined["_metric_adaptive"] - joined["_metric_static"]
     lo, hi = bootstrap_ci(deltas.to_numpy())
     return {"mean_delta": float(deltas.mean()) if len(deltas) else 0.0,
@@ -151,7 +153,8 @@ def paired_delta(df: pd.DataFrame, static_policy: str, adaptive_policy: str,
 def summarize(df: pd.DataFrame) -> pd.DataFrame:
     """groupby(policy, bot) -> the table that goes in the report."""
     columns = ["policy", "bot", "boss_win_rate", "player_win_rate", "timeout_rate",
-               "mean_duration", "damage_ratio", "n"]
+               "mean_duration", "damage_ratio", "mode_entropy", "guard_blocks",
+               "converge_time", "style_acc", "counter_accuracy", "n"]
     if df.empty:
         return pd.DataFrame(columns=columns)
     # Aborted cells are retained in index.csv as evidence, but they are not
@@ -168,5 +171,10 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
                      "timeout_rate": timeout_rate(group),
                      "mean_duration": mean_duration(group),
                      "damage_ratio": damage_ratio(group),
+                     "mode_entropy": float(group["mode_entropy"].mean()) if "mode_entropy" in group else 0.0,
+                     "guard_blocks": float(group["guard_blocks"].mean()) if "guard_blocks" in group else 0.0,
+                     "converge_time": float(group["converge_time"].dropna().mean()) if "converge_time" in group and group["converge_time"].notna().any() else float("nan"),
+                     "style_acc": float(group["style_acc"].mean()) if "style_acc" in group else 0.0,
+                     "counter_accuracy": float(group["counter_accuracy"].mean()) if "counter_accuracy" in group else 0.0,
                      "n": len(group)})
     return pd.DataFrame(rows)

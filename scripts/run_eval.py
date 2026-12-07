@@ -36,6 +36,9 @@ def main() -> int:
     bots = cfg.get("evaluation.bots", None)
     spec = SweepSpec(policies=list(policies or []), bots=list(bots or []),
                      seeds=list(range(args.seeds)), workers=args.workers,
+                     max_fight_seconds=float(cfg.get("evaluation.max_fight_seconds", 90.0)),
+                     save_logs=bool(cfg.get("evaluation.save_logs", True)),
+                     config_path=args.config,
                      out_dir=str(cfg.get("evaluation.out_dir", "data/sweeps")))
     frame = SweepRunner(spec).run()
     print(summarize(frame).to_string(index=False))

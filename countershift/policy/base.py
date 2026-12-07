@@ -62,6 +62,8 @@ class IntervalReport:
     next_phase: int = 1
     terminal: bool = False
     style_changed: bool = False
+    accepted_action: BossMode | None = None
+    available_actions: tuple[BossMode, ...] = ()
 
     def reward(self, weights: dict[str, float] | None = None) -> float:
         """Compute r per the definition above.

@@ -146,3 +146,4 @@ class Decision:
     player_style: PlayerStyle  # what it believed when it decided
     policy_name: str           # "rule_based" | "bandit_ucb" | "q_learning" ...
     exploratory: bool = False
+    requires_windup: bool = True

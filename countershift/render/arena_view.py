@@ -165,7 +165,11 @@ class ArenaView:
                        eased: float) -> None:
         center = self._p(snap.boss.pos)
         reach = self._r(boss_stats.melee_range) * (0.4 + 0.6 * eased)
-        facing = snap.boss.vel
+        # Chase halts during wind-up; use the latched attack facing so the tell
+        # and HitResolver's melee arc describe the same cone.
+        # Older/reduced snapshots do not carry facing; keep the tell renderable
+        # with a safe deterministic fallback.
+        facing = getattr(snap.boss, "facing", (0.0, 1.0))
         if abs(facing[0]) + abs(facing[1]) < 1e-6:
             facing = (0.0, 1.0)
         base_angle = math.atan2(facing[1], facing[0])

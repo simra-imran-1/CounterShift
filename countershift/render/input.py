@@ -6,6 +6,8 @@ the render layer, so the simulation stays headless-testable. A test enforces it.
 
 from __future__ import annotations
 
+from typing import Any
+
 from countershift.core.types import Vec2
 from countershift.entities.intent import Intent
 

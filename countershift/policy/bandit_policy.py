@@ -130,6 +130,8 @@ class BanditPolicy:
         self._explorations = 0
         self._fight_decisions = 0
         self._last: tuple[PlayerStyle, BossMode] | None = None
+        self._proposed: tuple[PlayerStyle, BossMode] | None = None
+        self._read_only = False
 
     def reset(self, fight_seed: int) -> None:
         self.rng = Rng(fight_seed, "policy/bandit")
@@ -137,6 +139,7 @@ class BanditPolicy:
         self._explorations = 0
         self._fight_decisions = 0
         self._last = None
+        self._proposed = None
         if self.prior == "rule_table" and not self.table.counts:
             for style in PlayerStyle:
                 if style == PlayerStyle.UNKNOWN:
@@ -166,6 +169,8 @@ class BanditPolicy:
         explore = False
         if style == PlayerStyle.UNKNOWN:
             target = COUNTER_TABLE[style]
+            if target not in available:
+                target = available[0]
         elif self.algorithm in {"epsilon", "epsilon_greedy"} and self.rng.chance(self.epsilon):
             target = self.rng.choice(available)
             explore = True
@@ -178,19 +183,26 @@ class BanditPolicy:
                 scores[mode] = self.table.q(style, mode) + bonus
             target = max(available, key=lambda mode: (scores[mode], -list(BossMode).index(mode)))
             explore = target not in {max(available, key=lambda m: self.table.q(style, m))}
-        cap = self.cfg.explore_cap_per_fight * max(self._fight_decisions + 1, 1)
-        if explore and self._explorations >= cap:
+        cap = self.cfg.explore_cap_per_fight * (self._fight_decisions + 1)
+        if explore and self._explorations + 1 > cap + 1e-9:
             target = max(available, key=lambda mode: self.table.q(style, mode))
             explore = False
         self._fight_decisions += 1
         if explore:
             self._explorations += 1
-        self._last = (style, target)
+        self._proposed = (style, target)
         reason = f"{'explore' if explore else 'bandit'}: {style.value} -> {target.value}"
         return Decision(target, 1.0, reason, style, self.name, exploratory=explore)
 
+    def decision_feedback(self, decision: Decision, accepted: bool) -> None:
+        """Move a proposal into the learning queue only after the guard accepts it."""
+        if accepted:
+            self._last = (decision.player_style, decision.mode)
+        else:
+            self._proposed = None
+
     def observe(self, report: IntervalReport) -> None:
-        if self._last is None:
+        if self._read_only or self._last is None or report.accepted_action is None:
             return
         choice = self._last
         self._last = None
@@ -213,3 +225,4 @@ class BanditPolicy:
         if data.get("schema") != "1.1.0":
             raise ValueError("bandit artifact feature schema mismatch")
         self.table = BanditTable.from_json(data.get("table", data))
+        self._read_only = read_only
