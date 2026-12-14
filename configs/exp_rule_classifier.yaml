@@ -1,0 +1,3 @@
+# Explicit explainable-rule classifier experiment overlay.
+modeling:
+  classifier: "rule"

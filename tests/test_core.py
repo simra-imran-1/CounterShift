@@ -7,7 +7,6 @@ properties rather than as implementation snapshots.
 from __future__ import annotations
 
 import pytest
-
 from countershift.core.arena import Arena, Rect
 from countershift.core.clock import FixedStepClock
 from countershift.core.config import Config, load_config
@@ -37,7 +36,7 @@ def test_missing_path_returns_default_not_error():
 
 def test_require_names_the_full_path():
     cfg = Config({"a": {"b": 1}})
-    with pytest.raises(KeyError, match="a.missing"):
+    with pytest.raises(KeyError, match=r"a\.missing"):
         cfg.require("a.missing")
 
 
@@ -54,10 +53,12 @@ def test_section_and_overrides():
 def test_deep_merge_overlay_wins_and_base_survives(tmp_path):
     base = tmp_path / "base.yaml"
     overlay = tmp_path / "exp.yaml"
-    base.write_text("policy:\n  kind: rule_based\n  decision_interval: 1.0\nevaluation:\n  seeds: 20\n")
+    base.write_text(
+        "policy:\n  kind: rule_based\n  decision_interval: 1.0\nevaluation:\n  seeds: 20\n"
+    )
     overlay.write_text("policy:\n  kind: q_learning\n")
     cfg = Config.load_merged(base, overlay)
-    assert cfg.get("policy.kind") == "q_learning"      # overlay wins
+    assert cfg.get("policy.kind") == "q_learning"  # overlay wins
     assert cfg.get("policy.decision_interval") == 1.0  # base survives
     assert cfg.get("evaluation.seeds") == 20
 
@@ -87,7 +88,7 @@ def test_different_seed_differs():
 def test_fork_is_independent_of_parent_call_order():
     """Adding a new consumer must not reshuffle existing experiment streams."""
     base = Rng(11, "root")
-    base.random()                       # sibling noise
+    base.random()  # sibling noise
     a = base.fork("policy")
     first = [a.random() for _ in range(10)]
 
@@ -97,8 +98,9 @@ def test_fork_is_independent_of_parent_call_order():
 
 def test_forks_differ_from_each_other():
     parent = Rng(3, "root")
-    assert [parent.fork("bots").random() for _ in range(3)] != \
-           [parent.fork("policy").random() for _ in range(3)]
+    assert [parent.fork("bots").random() for _ in range(3)] != [
+        parent.fork("policy").random() for _ in range(3)
+    ]
 
 
 def test_chance_extremes():
@@ -131,7 +133,7 @@ def test_fixed_step_clock_reset():
 def test_resolve_move_clamps_inside_bounds():
     arena = Arena(100, 100)
     pos = arena.resolve_move((95.0, 50.0), (500.0, 0.0), 0.1, radius=5.0)
-    assert pos == (95.0, 50.0)      # 100 - radius
+    assert pos == (95.0, 50.0)  # 100 - radius
 
 
 def test_resolve_move_keeps_radius_off_the_wall():
@@ -143,14 +145,14 @@ def test_resolve_move_slides_along_wall():
     """Blocked on one axis, the other axis still moves — no sticking."""
     arena = Arena(100, 100)
     x, y = arena.resolve_move((50.0, 99.0), (10.0, 10.0), 0.1, radius=1.0)
-    assert x == pytest.approx(51.0)     # x moved
-    assert y == pytest.approx(99.0)     # y wall-clamped
+    assert x == pytest.approx(51.0)  # x moved
+    assert y == pytest.approx(99.0)  # y wall-clamped
 
 
 def test_distance_and_direction_helpers():
     assert Arena.distance((0, 0), (3, 4)) == pytest.approx(5.0)
     assert Arena.direction((0, 0), (0, 2)) == (0.0, 1.0)
-    assert Arena.direction((1, 1), (1, 1)) == (1.0, 0.0)   # degenerate fallback
+    assert Arena.direction((1, 1), (1, 1)) == (1.0, 0.0)  # degenerate fallback
 
 
 def test_line_of_sight_open_and_blocked():

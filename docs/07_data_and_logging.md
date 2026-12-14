@@ -16,7 +16,7 @@ from logged data. If the schema drifts, every derived artifact silently becomes 
 So: **schema is versioned, and loading anything with a mismatched schema is a hard error.**
 
 ```yaml
-meta.feature_schema: "1.1.0"     # bump on ANY change to a feature's meaning
+meta.feature_schema: "1.2.0"     # bump on ANY change to a feature's meaning
 ARTIFACT_VERSION:    "0.3.0"     # bump on any change to the artifact envelope
 ```
 
@@ -33,7 +33,7 @@ data/
     index.csv          one row per fight (the analysis table)
     summary.csv        groupby(policy, bot) metrics
 assets/data/
-  corpus_v1.1.0.parquet     labelled training windows
+  corpus_v1.2.0.parquet     labelled training windows
 models/
   style_classifier.joblib
   scaler.json
@@ -49,7 +49,7 @@ models/
   "run_id": "2026-12-05T18-22-01_sweep",
   "fight_id": "0007_rusher_q_learning_s03",
   "countershift_version": "0.1.0",
-  "feature_schema": "1.1.0",
+  "feature_schema": "1.2.0",
   "config_hash": "b7f1…",
   "config_path": "configs/exp_qlearning.yaml",
   "seed": 3,

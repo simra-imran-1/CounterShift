@@ -20,8 +20,8 @@ DESIGN RULES
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from countershift.core.arena import Arena
 from countershift.core.types import Action, PlayerSnapshot, Vec2
@@ -40,7 +40,7 @@ class PlayerStats:
     radius: float = 14.0
     attack_range: float = 52.0
     attack_arc_deg: float = 120.0
-    auto_face_deg: float = 60.0       # aim assist: within this cone, face the target
+    auto_face_deg: float = 60.0  # aim assist: within this cone, face the target
     attack_damage: float = 12.0
     attack_cooldown: float = 0.35
     attack_windup: float = 0.06
@@ -54,7 +54,7 @@ class PlayerStats:
     invuln_after_hit: float = 0.25
 
     @classmethod
-    def from_config(cls, player_cfg) -> "PlayerStats":  # noqa: ANN001
+    def from_config(cls, player_cfg) -> PlayerStats:
         """Build from the ``player`` config section (flat names, nested groups)."""
         atk = player_cfg.get("attack", {}) or {}
         dodge = player_cfg.get("dodge", {}) or {}
@@ -98,7 +98,7 @@ class Player:
         self.dodge_cd: float = 0.0
         self.dodge_t: float = 0.0
         self.invuln_t: float = 0.0
-        self.attack_phase: str = "idle"     # idle | windup | active | recovery
+        self.attack_phase: str = "idle"  # idle | windup | active | recovery
         self.attack_t: float = 0.0
         self.last_action: Action = Action.IDLE
         self.on_attack: AttackCallback | None = None
@@ -134,8 +134,7 @@ class Player:
             self.dodge_cd = self.stats.dodge_cooldown
             self.invuln_t = max(self.invuln_t, self.stats.dodge_iframes)
             dash_dir = normalize(intent.move) if length(intent.move) > 1e-6 else self.facing
-            self.vel = (dash_dir[0] * self.stats.dodge_speed,
-                        dash_dir[1] * self.stats.dodge_speed)
+            self.vel = (dash_dir[0] * self.stats.dodge_speed, dash_dir[1] * self.stats.dodge_speed)
             self.last_action = Action.DODGE
 
         # 3. movement
@@ -171,9 +170,14 @@ class Player:
                     self.attack_t = self.stats.attack_active
                     # tiny forward lunge: reads as commitment
                     self.pos = self.arena.resolve_move(
-                        self.pos, (self.facing[0] * self.stats.lunge_px,
-                                   self.facing[1] * self.stats.lunge_px), 1.0,
-                        self.stats.radius)
+                        self.pos,
+                        (
+                            self.facing[0] * self.stats.lunge_px,
+                            self.facing[1] * self.stats.lunge_px,
+                        ),
+                        1.0,
+                        self.stats.radius,
+                    )
                     if self.on_attack is not None:
                         self.on_attack(self.facing)
                 elif self.attack_phase == "active":
@@ -263,5 +267,4 @@ class Player:
 
     def swing_arc(self) -> tuple[Vec2, float, float]:
         """(facing, reach, half-angle in radians) — used by hit resolution and render."""
-        return (self.facing, self.stats.attack_range,
-                deg_to_rad(self.stats.attack_arc_deg) * 0.5)
+        return (self.facing, self.stats.attack_range, deg_to_rad(self.stats.attack_arc_deg) * 0.5)

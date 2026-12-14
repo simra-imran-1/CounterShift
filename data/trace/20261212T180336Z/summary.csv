@@ -1,0 +1,2 @@
+policy,bot,boss_win_rate,player_win_rate,timeout_rate,mean_duration,damage_ratio,mode_entropy,guard_blocks,converge_time,style_acc,style_unknown_frac,converged_rate,counter_accuracy,advantage,advantage_std,advantage_ci_low,advantage_ci_high,duration_std,duration_ci_low,duration_ci_high,n
+bandit_ucb,kiter,0.0,0.0,1.0,0.0,0.6241830065359477,0.9024742532631622,207.0,23.01666666666664,1.0,0.7831882984632476,1.0,0.3,0.1199738356881214,0.0,0.1199738356881214,0.1199738356881214,0.0,90.017,90.017,1

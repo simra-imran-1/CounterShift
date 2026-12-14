@@ -10,7 +10,6 @@ import pathlib
 import re
 
 import pytest
-
 from countershift.combat.boss_modes import default_registry
 from countershift.combat.resolution import HitResolver
 from countershift.core.config import load_config
@@ -47,7 +46,7 @@ def test_slam_never_damages_before_telegraph_completes(cfg):
     elapsed = 0.0
     while elapsed < slam_windup - 0.05:
         fight.step(Intent())
-        fight.player.teleport(fight.boss.pos)   # keep them inside the ring
+        fight.player.teleport(fight.boss.pos)  # keep them inside the ring
         elapsed = fight.clock.now
         assert fight.player.hp == hp_before, f"damage landed at t={elapsed}, before windup"
 
@@ -97,7 +96,7 @@ def test_attack_cooldown_is_enforced(cfg):
     swings = []
     player.on_attack = lambda facing: swings.append(1)
     dt = 1 / 60
-    for _ in range(600):                      # 10 seconds of holding attack
+    for _ in range(600):  # 10 seconds of holding attack
         player.update(Intent(attack_pressed=True), dt)
     expected_max = int(10.0 / stats.attack_cooldown) + 1
     assert 0 < len(swings) <= expected_max
@@ -109,7 +108,7 @@ def test_no_module_writes_hp_outside_resolution(cfg):
     offenders = []
     for path in root.rglob("*.py"):
         if path.name in {"player.py", "boss.py"}:
-            continue                          # entities own their own hp via apply_damage
+            continue  # entities own their own hp via apply_damage
         text = path.read_text(encoding="utf-8")
         if re.search(r"\.hp\s*(=|\+=|-=)\s*[^=]", text):
             offenders.append(str(path.relative_to(root)))
@@ -118,6 +117,7 @@ def test_no_module_writes_hp_outside_resolution(cfg):
 
 def _arena(cfg):
     from countershift.core.arena import Arena
+
     return Arena.from_config(cfg.section("arena"))
 
 
@@ -152,7 +152,7 @@ def test_hp_never_goes_negative(cfg):
     assert taken == pytest.approx(stats.max_hp)
     assert boss.hp == 0.0
     assert not boss.is_alive
-    assert boss.apply_damage(10.0) == 0.0     # dead bosses absorb nothing
+    assert boss.apply_damage(10.0) == 0.0  # dead bosses absorb nothing
 
 
 def test_phase_brackets(cfg):
@@ -185,14 +185,14 @@ def test_switch_during_telegraph_forces_a_full_fresh_warning(cfg):
     fight.boss.force_mode(BossMode.CHASE)
     fight.boss.mode_elapsed = 5.0
     fight.boss.start_telegraph(0.85)
-    fight.boss.telegraph_t = 0.20            # nearly done
+    fight.boss.telegraph_t = 0.20  # nearly done
 
     assert fight.boss.set_mode(BossMode.RANGED) is True
-    assert fight.boss.telegraph_t == 0.0     # the old tell is abandoned, not reused
+    assert fight.boss.telegraph_t == 0.0  # the old tell is abandoned, not reused
     assert fight.boss.min_next_windup >= fight.boss.stats.telegraph_min
 
     # the next wind-up cannot be shorter than the readable minimum
-    fight.boss.start_telegraph(0.05)         # an impatient mode asking for almost nothing
+    fight.boss.start_telegraph(0.05)  # an impatient mode asking for almost nothing
     assert fight.boss.telegraph_t >= fight.boss.stats.telegraph_min
 
 

@@ -26,9 +26,11 @@ STATUS: STUB — interface agreed, bodies pending.
 
 from __future__ import annotations
 
-from pathlib import Path
-import csv, json, os
+import csv
+import json
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
@@ -53,40 +55,70 @@ class FightLogger:
         self.path.mkdir(parents=True, exist_ok=True)
         self._closed = False
         self._event_fields = ["t", "kind", "actor", "mode", "amount", "data_json"]
-        self._sample_fields = ["t", "window_start", "window_end", "samples", "schema_version",
-                               *fv_names(), "boss_mode", "style_pred", "style_true",
-                               "style_conf", "player_hp", "boss_hp", "dist"]
+        self._sample_fields = [
+            "t",
+            "window_start",
+            "window_end",
+            "samples",
+            "schema_version",
+            *fv_names(),
+            "boss_mode",
+            "style_pred",
+            "style_true",
+            "style_conf",
+            "player_hp",
+            "boss_hp",
+            "dist",
+        ]
         self._event_tmp = self.path / "events.csv.tmp"
         self._sample_tmp = self.path / "samples.csv.tmp"
         self._event_stream = self._event_tmp.open("w", newline="", encoding="utf-8")
         self._sample_stream = self._sample_tmp.open("w", newline="", encoding="utf-8")
         self._event_writer = csv.DictWriter(self._event_stream, fieldnames=self._event_fields)
-        self._sample_writer = csv.DictWriter(self._sample_stream, fieldnames=self._sample_fields,
-                                             extrasaction="ignore")
-        self._event_writer.writeheader(); self._sample_writer.writeheader()
+        self._sample_writer = csv.DictWriter(
+            self._sample_stream, fieldnames=self._sample_fields, extrasaction="ignore"
+        )
+        self._event_writer.writeheader()
+        self._sample_writer.writeheader()
         self.manifest.setdefault("fight_id", fight_id)
         self.manifest.setdefault("format_version", "1")
         self.manifest.setdefault("logger", "countershift.telemetry.logger")
         self.manifest.setdefault("created", datetime.now(timezone.utc).isoformat())
-        self.manifest.setdefault("feature_schema", "1.1.0")
+        self.manifest.setdefault("feature_schema", "1.2.0")
 
     def log_event(self, ev: Event) -> None:
-        row = {"t": ev.t, "kind": ev.kind.value,
-                             "actor": ev.data.get("target", ev.data.get("source", "system")),
-                             "mode": ev.data.get("mode", self.manifest.get("boss_mode", "")),
-                              "amount": ev.data.get("amount", ""),
-                              "data_json": json.dumps(ev.data, sort_keys=True)}
+        row = {
+            "t": ev.t,
+            "kind": ev.kind.value,
+            "actor": ev.data.get("target", ev.data.get("source", "system")),
+            "mode": ev.data.get("mode", self.manifest.get("boss_mode", "")),
+            "amount": ev.data.get("amount", ""),
+            "data_json": json.dumps(ev.data, sort_keys=True),
+        }
         self._event_writer.writerow(row)
 
-    def log_features(self, fv: FeatureVector, boss_mode: str, style: str,
-                     *, style_conf: float = 0.0, player_hp: float = 0.0,
-                     boss_hp: float = 0.0) -> None:
-        row = fv.to_row(); row.update({"boss_mode": str(boss_mode), "style_pred": str(style),
-                                       "style_true": self.manifest.get("style_true", ""),
-                                       "style_conf": float(style_conf),
-                                       "player_hp": float(player_hp),
-                                       "boss_hp": float(boss_hp),
-                                       "dist": float(fv.values.get("avg_distance", 0.0))})
+    def log_features(
+        self,
+        fv: FeatureVector,
+        boss_mode: str,
+        style: str,
+        *,
+        style_conf: float = 0.0,
+        player_hp: float = 0.0,
+        boss_hp: float = 0.0,
+    ) -> None:
+        row = fv.to_row()
+        row.update(
+            {
+                "boss_mode": str(boss_mode),
+                "style_pred": str(style),
+                "style_true": self.manifest.get("style_true", ""),
+                "style_conf": float(style_conf),
+                "player_hp": float(player_hp),
+                "boss_hp": float(boss_hp),
+                "dist": float(fv.values.get("avg_distance", 0.0)),
+            }
+        )
         self._sample_writer.writerow(row)
 
     def close(self, outcome: dict) -> None:
@@ -96,8 +128,10 @@ class FightLogger:
         self.manifest["closed"] = datetime.now(timezone.utc).isoformat()
         self.manifest["outcome"] = dict(outcome)
         _atomic_write(self.path / "manifest.json", json.dumps(self.manifest, indent=2, default=str))
-        self._event_stream.flush(); self._sample_stream.flush()
-        self._event_stream.close(); self._sample_stream.close()
+        self._event_stream.flush()
+        self._sample_stream.flush()
+        self._event_stream.close()
+        self._sample_stream.close()
         os.replace(self._event_tmp, self.path / "events.csv")
         os.replace(self._sample_tmp, self.path / "samples.csv")
         _atomic_write(self.path / "outcome.json", json.dumps(outcome, indent=2, default=str))
@@ -118,13 +152,16 @@ class SweepIndex:
         self._rows = []
 
     def add(self, fight_id: str, row: dict) -> None:
-        value = dict(row); value["fight_id"] = fight_id; self._rows.append(value)
+        value = dict(row)
+        value["fight_id"] = fight_id
+        self._rows.append(value)
 
     def frame(self) -> pd.DataFrame:
         return pd.DataFrame(self._rows)
 
     def flush(self) -> Path:
-        self.out_dir.mkdir(parents=True, exist_ok=True); path = self.out_dir / "index.csv"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        path = self.out_dir / "index.csv"
         frame = self.frame()
         tmp = path.with_suffix(path.suffix + ".tmp")
         frame.to_csv(tmp, index=False)
@@ -133,12 +170,14 @@ class SweepIndex:
 
     def summary(self) -> pd.DataFrame:
         import importlib
+
         summarize = importlib.import_module("countershift.evaluation.metrics").summarize
         return summarize(self.frame())
 
 
 def fv_names() -> tuple[str, ...]:
     from countershift.telemetry.features import FEATURE_NAMES
+
     return FEATURE_NAMES
 
 

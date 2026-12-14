@@ -18,8 +18,7 @@ from __future__ import annotations
 from countershift.core.events import Event, EventBus, EventKind
 from countershift.core.types import WorldSnapshot
 from countershift.telemetry.features import FeatureVector
-from countershift.telemetry.window import FeatureExtractor, SlidingWindow
-from countershift.telemetry.window import Sample
+from countershift.telemetry.window import FeatureExtractor, Sample, SlidingWindow
 
 
 class BehaviorTracker:
@@ -43,8 +42,9 @@ class BehaviorTracker:
           statistics across experiments.
     """
 
-    def __init__(self, bus: EventBus, sample_hz: float = 20.0,
-                 window_seconds: float = 6.0, params=None) -> None:
+    def __init__(
+        self, bus: EventBus, sample_hz: float = 20.0, window_seconds: float = 6.0, params=None
+    ) -> None:
         self.bus = bus
         self.sample_hz = sample_hz
         self.sample_period = 1.0 / sample_hz
@@ -85,9 +85,26 @@ class BehaviorTracker:
             radial = 0.0
             if distance > 1e-6:
                 radial = (snapshot.player.vel[0] * dx + snapshot.player.vel[1] * dy) / distance
-            self.window.push(Sample(snapshot.t, distance, speed, self._pending_attacks,
-                                    self._pending_dodges,
-                                    self._pending_damage, snapshot.boss.telegraph_active, radial))
+            near_wall = (
+                px <= 80 or py <= 80 or px >= snapshot.arena_w - 80 or py >= snapshot.arena_h - 80
+            )
+            self.window.push(
+                Sample(
+                    snapshot.t,
+                    distance,
+                    speed,
+                    self._pending_attacks,
+                    self._pending_dodges,
+                    self._pending_damage,
+                    snapshot.boss.telegraph_active,
+                    radial,
+                    snapshot.boss.is_vulnerable,
+                    74.0,
+                    snapshot.arena_w,
+                    snapshot.arena_h,
+                    near_wall,
+                )
+            )
             self._pending_attacks = self._pending_dodges = 0
             self._pending_damage = 0.0
 
@@ -113,6 +130,8 @@ class BehaviorTracker:
         features = self.features(self.window.rows()[-1].t if len(self.window) else 0.0)
         if features is None:
             return {"attacks": 0.0, "dodges": 0.0, "distance": 0.0}
-        return {"attacks": features.values["attack_rate"],
-                "dodges": features.values["dodge_rate"],
-                "distance": features.values["avg_distance"]}
+        return {
+            "attacks": features.values["attack_rate"],
+            "dodges": features.values["dodge_rate"],
+            "distance": features.values["avg_distance"],
+        }

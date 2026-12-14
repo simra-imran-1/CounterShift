@@ -37,14 +37,16 @@ class Rect:
         return self.y + self.h
 
     def contains(self, p: Vec2, margin: float = 0.0) -> bool:
-        return (self.x + margin <= p[0] <= self.right - margin
-                and self.y + margin <= p[1] <= self.bottom - margin)
+        return (
+            self.x + margin <= p[0] <= self.right - margin
+            and self.y + margin <= p[1] <= self.bottom - margin
+        )
 
     def clamp(self, p: Vec2, radius: float = 0.0) -> Vec2:
         """Clamp a point inside the rect, keeping ``radius`` clear of the walls."""
         lo_x, hi_x = self.x + radius, self.right - radius
         lo_y, hi_y = self.y + radius, self.bottom - radius
-        if lo_x > hi_x:            # radius larger than the room: just centre it
+        if lo_x > hi_x:  # radius larger than the room: just centre it
             lo_x = hi_x = (self.x + self.right) * 0.5
         if lo_y > hi_y:
             lo_y = hi_y = (self.y + self.bottom) * 0.5
@@ -54,8 +56,7 @@ class Rect:
 class Arena:
     """The play space: bounds, obstacles, and geometry helpers."""
 
-    def __init__(self, width: float, height: float,
-                 obstacles: list[Rect] | None = None) -> None:
+    def __init__(self, width: float, height: float, obstacles: list[Rect] | None = None) -> None:
         if width <= 0 or height <= 0:
             raise ValueError(f"arena must have positive size, got {width}x{height}")
         self.bounds = Rect(0.0, 0.0, width, height)
@@ -63,13 +64,12 @@ class Arena:
 
     # --- sizing -------------------------------------------------------------
     @classmethod
-    def from_config(cls, arena_cfg) -> "Arena":  # noqa: ANN001
+    def from_config(cls, arena_cfg) -> Arena:
         """Build from a config section (``cfg.section("arena")``)."""
-        obstacles = [Rect(*(o["x"], o["y"], o["w"], o["h"]))
-                     for o in arena_cfg.get("obstacles", []) or []]
-        return cls(float(arena_cfg.require("width")),
-                   float(arena_cfg.require("height")),
-                   obstacles)
+        obstacles = [
+            Rect(*(o["x"], o["y"], o["w"], o["h"])) for o in arena_cfg.get("obstacles", []) or []
+        ]
+        return cls(float(arena_cfg.require("width")), float(arena_cfg.require("height")), obstacles)
 
     @property
     def width(self) -> float:
@@ -99,18 +99,29 @@ class Arena:
         new_y = pos[1] + vel[1] * dt
         current = self.bounds.clamp(pos, radius)
         x_candidate = self.bounds.clamp((new_x, current[1]), radius)
-        x_candidate = (self._resolve_axis(current[0], x_candidate[0], current[1], radius, axis=0), current[1])
+        x_candidate = (
+            self._resolve_axis(current[0], x_candidate[0], current[1], radius, axis=0),
+            current[1],
+        )
         y_candidate = self.bounds.clamp((x_candidate[0], new_y), radius)
-        y_candidate = (x_candidate[0], self._resolve_axis(current[1], y_candidate[1], x_candidate[0], radius, axis=1))
+        y_candidate = (
+            x_candidate[0],
+            self._resolve_axis(current[1], y_candidate[1], x_candidate[0], radius, axis=1),
+        )
         return y_candidate
 
-    def _resolve_axis(self, start: float, end: float, fixed: float,
-                      radius: float, *, axis: int) -> float:
+    def _resolve_axis(
+        self, start: float, end: float, fixed: float, radius: float, *, axis: int
+    ) -> float:
         """Stop an axis move at the first expanded obstacle, avoiding tunnelling."""
         result = end
         for obstacle in self.obstacles:
-            expanded = Rect(obstacle.x - radius, obstacle.y - radius,
-                            obstacle.w + 2 * radius, obstacle.h + 2 * radius)
+            expanded = Rect(
+                obstacle.x - radius,
+                obstacle.y - radius,
+                obstacle.w + 2 * radius,
+                obstacle.h + 2 * radius,
+            )
             if axis == 0:
                 crosses = expanded.y <= fixed <= expanded.bottom
                 if not crosses:
@@ -130,8 +141,10 @@ class Arena:
         return result
 
     def _hits_obstacle(self, p: Vec2, radius: float) -> bool:
-        return any(Rect(o.x - radius, o.y - radius, o.w + 2 * radius,
-                        o.h + 2 * radius).contains(p) for o in self.obstacles)
+        return any(
+            Rect(o.x - radius, o.y - radius, o.w + 2 * radius, o.h + 2 * radius).contains(p)
+            for o in self.obstacles
+        )
 
     def clamp_point(self, p: Vec2, radius: float = 0.0) -> Vec2:
         return self.bounds.clamp(p, radius)
@@ -154,10 +167,7 @@ class Arena:
         """Ray vs. obstacles. Always True while there are no obstacles."""
         if not self.obstacles:
             return True
-        for rect in self.obstacles:
-            if self._segment_hits_rect(a, b, rect):
-                return False
-        return True
+        return all(not self._segment_hits_rect(a, b, rect) for rect in self.obstacles)
 
     @staticmethod
     def _segment_hits_rect(a: Vec2, b: Vec2, rect: Rect) -> bool:
@@ -165,8 +175,12 @@ class Arena:
         x0, y0 = a
         dx, dy = b[0] - a[0], b[1] - a[1]
         t0, t1 = 0.0, 1.0
-        for p, q in ((-dx, x0 - rect.x), (dx, rect.right - x0),
-                     (-dy, y0 - rect.y), (dy, rect.bottom - y0)):
+        for p, q in (
+            (-dx, x0 - rect.x),
+            (dx, rect.right - x0),
+            (-dy, y0 - rect.y),
+            (dy, rect.bottom - y0),
+        ):
             if abs(p) < 1e-12:
                 if q < 0:
                     return False

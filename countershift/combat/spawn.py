@@ -17,9 +17,9 @@ from countershift.core.rng import Rng
 
 @dataclass
 class SpawnConfig:
-    player_start: tuple[float, float] = (0.5, 0.80)   # fractions of arena w/h
+    player_start: tuple[float, float] = (0.5, 0.80)  # fractions of arena w/h
     boss_start: tuple[float, float] = (0.5, 0.30)
-    jitter_px: float = 0.0        # 0 for evaluation; small jitter for human play
+    jitter_px: float = 0.0  # 0 for evaluation; small jitter for human play
 
 
 class FightFactory:
@@ -34,36 +34,50 @@ class FightFactory:
     def __init__(self, spawn: SpawnConfig | None = None) -> None:
         self.spawn = spawn or SpawnConfig()
 
-    def build(self, cfg, rng: Rng, player_controller: str, policy: str):  # noqa: ANN001
+    def build(self, cfg, rng: Rng, player_controller: str, policy: str):
         # Combat owns construction inputs but must not create a static dependency on
         # the higher-level play/policy layers. Dynamic composition keeps the package
         # graph one-way while retaining this convenient public factory API.
         import importlib
 
-        EventBus = importlib.import_module("countershift.core.events").EventBus
-        BotFactory = importlib.import_module("countershift.play.bots").BotFactory
-        Fight = importlib.import_module("countershift.play.fight").Fight
-        Observation = importlib.import_module("countershift.play.observation").Observation
-        AIController = importlib.import_module("countershift.play.ai_controller").AIController
+        event_bus_cls = importlib.import_module("countershift.core.events").EventBus
+        bot_factory_cls = importlib.import_module("countershift.play.bots").BotFactory
+        fight_cls = importlib.import_module("countershift.play.fight").Fight
+        observation_cls = importlib.import_module("countershift.play.observation").Observation
+        ai_controller_cls = importlib.import_module("countershift.play.ai_controller").AIController
         guard_module = importlib.import_module("countershift.policy.guard")
-        GuardConfig, PolicyFactory, PolicyGuard = (
-            guard_module.GuardConfig, guard_module.PolicyFactory, guard_module.PolicyGuard
+        guard_config_cls, policy_factory_cls, policy_guard_cls = (
+            guard_module.GuardConfig,
+            guard_module.PolicyFactory,
+            guard_module.PolicyGuard,
         )
 
-        cfg = cfg.with_overrides({
-            "arena.spawn.player": list(self.spawn.player_start),
-            "arena.spawn.boss": list(self.spawn.boss_start),
-            "arena.spawn.jitter_px": self.spawn.jitter_px,
-        })
+        cfg = cfg.with_overrides(
+            {
+                "arena.spawn.player": list(self.spawn.player_start),
+                "arena.spawn.boss": list(self.spawn.boss_start),
+                "arena.spawn.jitter_px": self.spawn.jitter_px,
+            }
+        )
         player = None
         if player_controller not in (None, "human"):
-            player = BotFactory.build(player_controller, rng.fork("player"), cfg)
-        fight = Fight(cfg, bus=EventBus(), player_controller=player,
-                      player_kind=player_controller or "human", policy=policy,
-                      seed=rng.seed if hasattr(rng, "seed") else 0)
-        observation = Observation(cfg, bus=fight.bus)
+            player = bot_factory_cls.build(player_controller, rng.fork("player"), cfg)
+        fight = fight_cls(
+            cfg,
+            bus=event_bus_cls(),
+            player_controller=player,
+            player_kind=player_controller or "human",
+            policy=policy,
+            seed=rng.seed if hasattr(rng, "seed") else 0,
+        )
+        observation = observation_cls(cfg, bus=fight.bus)
         observation.attach(fight)
-        controller = AIController(fight, PolicyFactory.build(policy, cfg),
-                                  PolicyGuard(GuardConfig.from_config(cfg)), observation, cfg)
+        controller = ai_controller_cls(
+            fight,
+            policy_factory_cls.build(policy, cfg),
+            policy_guard_cls(guard_config_cls.from_config(cfg)),
+            observation,
+            cfg,
+        )
         fight.attach_ai(controller)
         return fight

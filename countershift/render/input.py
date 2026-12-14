@@ -22,14 +22,18 @@ class KeyboardSource:
 
     def __init__(self, bindings: dict[str, str] | None = None) -> None:
         try:
-            import pygame  # noqa: PLC0415  (deliberate: keep the sim pygame-free)
+            import pygame
         except ImportError as exc:  # pragma: no cover
             raise RuntimeError("KeyboardSource needs pygame installed") from exc
         self._pg = pygame
         # letters are K_w (lower case), named keys are K_SPACE (upper case) — pygame's
         # own constants, with the K_ prefix stripped
         self.bindings = bindings or {
-            "up": "w", "down": "s", "left": "a", "right": "d", "dodge": "SPACE",
+            "up": "w",
+            "down": "s",
+            "left": "a",
+            "right": "d",
+            "dodge": "SPACE",
         }
         self._prev_attack = False
         self._prev_dodge = False
@@ -38,13 +42,15 @@ class KeyboardSource:
         pg = self._pg
         keys = pg.key.get_pressed()
         b = self.bindings
-        x = (1.0 if keys[getattr(pg, f"K_{b['right']}")] else 0.0) - \
-            (1.0 if keys[getattr(pg, f"K_{b['left']}")] else 0.0)
-        y = (1.0 if keys[getattr(pg, f"K_{b['down']}")] else 0.0) - \
-            (1.0 if keys[getattr(pg, f"K_{b['up']}")] else 0.0)
+        x = (1.0 if keys[getattr(pg, f"K_{b['right']}")] else 0.0) - (
+            1.0 if keys[getattr(pg, f"K_{b['left']}")] else 0.0
+        )
+        y = (1.0 if keys[getattr(pg, f"K_{b['down']}")] else 0.0) - (
+            1.0 if keys[getattr(pg, f"K_{b['up']}")] else 0.0
+        )
         move = (x, y)
         mag = (x * x + y * y) ** 0.5
-        if mag > 1.0:                      # normalise diagonals so they aren't faster
+        if mag > 1.0:  # normalise diagonals so they aren't faster
             move = (x / mag, y / mag)
 
         attack_now = pg.mouse.get_pressed(num_buttons=3)[0]

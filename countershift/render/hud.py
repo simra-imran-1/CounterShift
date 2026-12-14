@@ -90,8 +90,7 @@ class Hud:
     def _band(surface: pygame.Surface, rect: pygame.Rect, fill, edge) -> None:
         """A HUD band with a hairline bottom edge instead of a rounded floating box."""
         pygame.draw.rect(surface, fill, rect)
-        pygame.draw.line(surface, edge, (rect.left, rect.bottom - 1),
-                         (rect.right, rect.bottom - 1))
+        pygame.draw.line(surface, edge, (rect.left, rect.bottom - 1), (rect.right, rect.bottom - 1))
 
     @staticmethod
     def _bar(surface, rect: pygame.Rect, frac: float, color, bg=(42, 48, 64)) -> None:
@@ -122,8 +121,9 @@ class Hud:
         surface.blit(surf, rect)
 
     # --- main draw ----------------------------------------------------------
-    def draw(self, surface: pygame.Surface, snap: WorldSnapshot,
-             ai_state: dict | None = None) -> None:
+    def draw(
+        self, surface: pygame.Surface, snap: WorldSnapshot, ai_state: dict | None = None
+    ) -> None:
         ai_state = ai_state or {}
         self._ai_style = ai_state.get("style", PlayerStyle.UNKNOWN)
         self._ai_confidence = float(ai_state.get("confidence", 0.0))
@@ -131,6 +131,21 @@ class Hud:
         self._draw_bottom_band(surface, snap, ai_state)
         if self.cfg.show_debug:
             self._draw_debug_panel(surface, ai_state)
+        switch_t = ai_state.get("switch_t")
+        if switch_t is not None and self.cfg.show_ai_panel and snap.t - float(switch_t) <= 2.0:
+            reason = str(ai_state.get("switch_reason", ""))
+            text = self._toast_text(reason, snap.boss.mode)
+            self.adaptation(surface, text, MODE_COLORS.get(snap.boss.mode, PALETTE.boss))
+
+    @staticmethod
+    def _toast_text(reason: str, mode: BossMode) -> str:
+        hints = {
+            "aggressive": "you keep rushing in",
+            "defensive": "you keep holding range",
+            "hit_and_run": "you keep striking and retreating",
+        }
+        style = next((key for key in hints if key in reason.lower()), "your pattern is clear")
+        return f"BOSS ADAPTS -> {mode.value.upper()}  ({hints.get(style, style)})"
 
     def _draw_debug_panel(self, surface: pygame.Surface, ai_state: dict) -> None:
         """Show the live classifier/policy values behind the F1 debug toggle."""
@@ -148,28 +163,37 @@ class Hud:
             f"decision: {str(ai_state.get('reason', 'observing'))[:38]}",
         )
         for index, line in enumerate(lines):
-            self._text(surface, line, (40, panel.y + 10 + index * 23),
-                       self.font_tiny, PALETTE.text)
+            self._text(surface, line, (40, panel.y + 10 + index * 23), self.font_tiny, PALETTE.text)
 
     # --- top: boss ----------------------------------------------------------
-    def _draw_top_band(self, surface: pygame.Surface, snap: WorldSnapshot,
-                       ai_state: dict) -> None:
+    def _draw_top_band(self, surface: pygame.Surface, snap: WorldSnapshot, ai_state: dict) -> None:
         band = pygame.Rect(0, 0, self.width, TOP_BAND_H)
         self._band(surface, band, PALETTE.panel, PALETTE.panel_edge)
 
         # name + timer
         self._text(surface, "THE ADAPTIVE", (24, 14), self.font_title, PALETTE.text)
         minutes, seconds = int(snap.t) // 60, int(snap.t) % 60
-        self._text(surface, f"{minutes:02d}:{seconds:02d}",
-                   (self.width - 24, 18), self.font_title, PALETTE.text_dim, anchor="right")
+        self._text(
+            surface,
+            f"{minutes:02d}:{seconds:02d}",
+            (self.width - 24, 18),
+            self.font_title,
+            PALETTE.text_dim,
+            anchor="right",
+        )
 
         # hp bar — the widest, brightest thing in the top band
         bar = pygame.Rect(24, 46, 430, 16)
         frac = snap.boss.hp / snap.boss.max_hp
         self._bar(surface, bar, frac, PALETTE.boss)
-        self._text(surface, f"{int(snap.boss.hp)} / {int(snap.boss.max_hp)}",
-                   (bar.right + 12, bar.y - 1), self.font_small, PALETTE.text_dim,
-                   anchor="midleft")
+        self._text(
+            surface,
+            f"{int(snap.boss.hp)} / {int(snap.boss.max_hp)}",
+            (bar.right + 12, bar.y - 1),
+            self.font_small,
+            PALETTE.text_dim,
+            anchor="midleft",
+        )
 
         # phase pips
         phase = 1 if frac > 0.66 else 2 if frac > 0.33 else 3
@@ -185,8 +209,14 @@ class Hud:
         sw = self.font_big.size(label)[0] + 34
         rect = pygame.Rect(self.width - 24 - sw, 40, sw, 34)
         pygame.draw.rect(surface, color, rect, border_radius=17)
-        self._text(surface, label, (rect.centerx, rect.y + 8), self.font_big,
-                   PALETTE.text_on_color, anchor="center")
+        self._text(
+            surface,
+            label,
+            (rect.centerx, rect.y + 8),
+            self.font_big,
+            PALETTE.text_on_color,
+            anchor="center",
+        )
 
         if mode is not self._last_mode:
             self._last_mode = mode
@@ -199,12 +229,14 @@ class Hud:
         else:
             hint = MODE_HINTS.get(mode, "")
         if hint and self.cfg.show_hints:
-            self._text(surface, hint, (self.width // 2, 74), self.font_body,
-                       PALETTE.text, anchor="center")
+            self._text(
+                surface, hint, (self.width // 2, 74), self.font_body, PALETTE.text, anchor="center"
+            )
 
     # --- bottom: player -----------------------------------------------------
-    def _draw_bottom_band(self, surface: pygame.Surface, snap: WorldSnapshot,
-                          ai_state: dict) -> None:
+    def _draw_bottom_band(
+        self, surface: pygame.Surface, snap: WorldSnapshot, ai_state: dict
+    ) -> None:
         top = self.height - BOTTOM_BAND_H
         band = pygame.Rect(0, top, self.width, BOTTOM_BAND_H)
         self._band(surface, band, PALETTE.panel, PALETTE.panel_edge)
@@ -216,40 +248,62 @@ class Hud:
         bar = pygame.Rect(24, top + 42, 260, 16)
         bar_color = PALETTE.player if hp_frac > 0.3 else PALETTE.danger
         self._bar(surface, bar, hp_frac, bar_color)
-        self._text(surface, f"{int(player.hp)}", (bar.right + 12, bar.y - 1),
-                   self.font_body, PALETTE.text, anchor="midleft")
+        self._text(
+            surface,
+            f"{int(player.hp)}",
+            (bar.right + 12, bar.y - 1),
+            self.font_body,
+            PALETTE.text,
+            anchor="midleft",
+        )
 
         # readiness pips: readable state beats a mystery cooldown bar
         atk_cd = player.attack_cd_remaining
         atk_max = 0.30
         x = 330
-        for name, remaining, full in (("ATTACK", atk_cd, atk_max),
-                                      ("DODGE", player.dodge_cd_remaining, 1.20)):
+        for name, remaining, full in (
+            ("ATTACK", atk_cd, atk_max),
+            ("DODGE", player.dodge_cd_remaining, 1.20),
+        ):
             ready = remaining <= 0.0
             chip = pygame.Rect(x, top + 40, 108, 20)
             col = PALETTE.player if ready else (58, 66, 86)
             pygame.draw.rect(surface, col, chip, border_radius=10)
             label_col = (14, 22, 26) if ready else PALETTE.text_faint
-            self._text(surface, name, (chip.centerx, chip.y + 4), self.font_small,
-                       label_col, anchor="center")
+            self._text(
+                surface,
+                name,
+                (chip.centerx, chip.y + 4),
+                self.font_small,
+                label_col,
+                anchor="center",
+            )
             if not ready and full > 0:
                 fill = 1.0 - min(1.0, remaining / full)
-                pygame.draw.rect(surface, PALETTE.player_dash,
-                                 pygame.Rect(chip.x, chip.bottom - 3, int(chip.w * fill), 3))
+                pygame.draw.rect(
+                    surface,
+                    PALETTE.player_dash,
+                    pygame.Rect(chip.x, chip.bottom - 3, int(chip.w * fill), 3),
+                )
             x += 118
 
         # controls, always visible: the single biggest "I couldn't work out how to attack"
         # fix is simply having it on screen
         controls = "WASD move    MOUSE aim    CLICK attack    SPACE dodge    P pause    R restart"
-        self._text(surface, controls, (self.width - 24, top + 44), self.font_small,
-                   PALETTE.text_faint, anchor="right")
+        self._text(
+            surface,
+            controls,
+            (self.width - 24, top + 44),
+            self.font_small,
+            PALETTE.text_faint,
+            anchor="right",
+        )
 
         # AI panel sits in the bottom band, left, where it reads as part of the player's row
         if self.cfg.show_ai_panel:
             self._draw_style_line(surface, top, ai_state)
 
-    def _draw_style_line(self, surface: pygame.Surface, top: int,
-                         ai_state: dict) -> None:
+    def _draw_style_line(self, surface: pygame.Surface, top: int, ai_state: dict) -> None:
         style = ai_state.get("style", PlayerStyle.UNKNOWN)
         if not isinstance(style, PlayerStyle):
             try:
@@ -257,8 +311,11 @@ class Hud:
             except ValueError:
                 style = PlayerStyle.UNKNOWN
         color = STYLE_COLORS.get(style, PALETTE.style_unknown)
-        label = ("watching how you play…" if style == PlayerStyle.UNKNOWN
-                 else style.value.replace("_", " ").upper())
+        label = (
+            "watching how you play…"
+            if style == PlayerStyle.UNKNOWN
+            else style.value.replace("_", " ").upper()
+        )
         if style != PlayerStyle.UNKNOWN:
             label += f"  {self._ai_confidence:.0%}"
         self._text(surface, "STYLE", (24, top + 70), self.font_small, PALETTE.text_faint)
@@ -285,6 +342,19 @@ class Hud:
             surface.blit(sh, r.move(1, 1))
             surface.blit(s, r)
 
+    def adaptation(self, surface: pygame.Surface, text: str, color) -> None:
+        """Draw the adaptation notice in its own strip above combat prompts."""
+        top = ARENA_Y + 2
+        height = 24
+        strip = pygame.Rect(0, top, self.width, height)
+        pygame.draw.rect(surface, PALETTE.panel, strip)
+        pygame.draw.line(
+            surface, color, (strip.left, strip.bottom - 1), (strip.right, strip.bottom - 1)
+        )
+        self._text(
+            surface, text, (self.width // 2, top + 2), self.font_small, color, anchor="center"
+        )
+
     # --- end screen ---------------------------------------------------------
     def draw_end(self, surface: pygame.Surface, result, message: str = "") -> None:
         overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
@@ -294,8 +364,14 @@ class Hud:
         won = result.outcome.value == "player_win"
         title = "YOU WIN" if won else "YOU DIED"
         color = PALETTE.player if won else PALETTE.boss
-        self._text(surface, title, (self.width // 2, self.height // 2 - 110),
-                   self.font_huge, color, anchor="center")
+        self._text(
+            surface,
+            title,
+            (self.width // 2, self.height // 2 - 110),
+            self.font_huge,
+            color,
+            anchor="center",
+        )
 
         lines = [
             f"{result.duration:.1f}s   ·   you dealt {int(result.damage_taken)}"
@@ -303,9 +379,21 @@ class Hud:
             f"{result.switches} mode switches",
         ]
         for i, line in enumerate(lines):
-            self._text(surface, line, (self.width // 2, self.height // 2 - 34 + i * 24),
-                       self.font_body, PALETTE.text_dim, anchor="center")
+            self._text(
+                surface,
+                line,
+                (self.width // 2, self.height // 2 - 34 + i * 24),
+                self.font_body,
+                PALETTE.text_dim,
+                anchor="center",
+            )
 
         if message:
-            self._text(surface, message, (self.width // 2, self.height // 2 + 34),
-                       self.font_body, PALETTE.text, anchor="center")
+            self._text(
+                surface,
+                message,
+                (self.width // 2, self.height // 2 + 34),
+                self.font_body,
+                PALETTE.text,
+                anchor="center",
+            )

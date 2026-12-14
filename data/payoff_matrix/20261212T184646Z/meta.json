@@ -1,0 +1,44 @@
+{
+  "run_id": "20261212T184646Z",
+  "policies": [
+    "static_chase",
+    "static_ranged",
+    "static_shield",
+    "static_slam"
+  ],
+  "bots": [
+    "rusher",
+    "camper",
+    "kiter",
+    "random",
+    "blended"
+  ],
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "workers": 1,
+  "cells": 400,
+  "style_source": "telemetry_rule_classifier",
+  "config_path": "configs/base.yaml",
+  "difficulty": "medium",
+  "tier": "regular"
+}

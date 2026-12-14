@@ -24,8 +24,8 @@ STATUS: STUB — interface agreed, bodies pending.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections import deque
+from dataclasses import dataclass
 from statistics import mean, pstdev
 
 from countershift.telemetry.features import FeatureVector
@@ -36,11 +36,16 @@ class Sample:
     t: float
     distance: float
     player_speed: float
-    attack_count: int        # attacks since the previous sample
+    attack_count: int  # attacks since the previous sample
     dodge_count: int
     damage_taken: float
     boss_telegraph: bool
     player_radial_speed: float = 0.0
+    boss_vulnerable: bool = False
+    boss_melee_range: float = 74.0
+    arena_width: float = 912.0
+    arena_height: float = 552.0
+    near_wall: bool = False
 
 
 class SlidingWindow:
@@ -107,17 +112,36 @@ class FeatureExtractor:
     Guard every division. Return NaN-free vectors — sklearn estimators reject NaN.
     """
 
-    def __init__(self, window: SlidingWindow, params=None) -> None:  # noqa: ANN001
+    def __init__(self, window: SlidingWindow, params=None) -> None:
         self.window = window
         from countershift.telemetry.features import FeatureParams
+
         self.params = params or FeatureParams(sample_hz=window.sample_hz)
 
     def extract(self, now: float) -> FeatureVector:
         rows = self.window.rows()
-        values = {name: getattr(self, f"_{name}")(rows) for name in (
-            "avg_distance", "attack_rate", "dodge_rate", "idle_ratio", "closing_speed",
-            "range_volatility", "attack_after_telegraph_rate", "dodge_on_telegraph_ratio",
-            "damage_taken_rate", "hit_and_run_index")}
+        values = {
+            name: getattr(self, f"_{name}")(rows)
+            for name in (
+                "avg_distance",
+                "attack_rate",
+                "dodge_rate",
+                "idle_ratio",
+                "closing_speed",
+                "range_volatility",
+                "attack_after_telegraph_rate",
+                "dodge_on_telegraph_ratio",
+                "damage_taken_rate",
+                "hit_and_run_index",
+                "approach_frac",
+                "retreat_frac",
+                "engage_frac",
+                "attacks_per_approach",
+                "punish_attack_ratio",
+                "retreat_after_attack",
+                "corner_frac",
+            )
+        }
         end = now if now is not None else (rows[-1].t if rows else 0.0)
         start = rows[0].t if rows else end
         return FeatureVector(values, start, end, len(rows))
@@ -127,13 +151,25 @@ class FeatureExtractor:
         return mean(row.distance for row in rows) if rows else 0.0
 
     def _attack_rate(self, rows: list[Sample]) -> float:
-        return sum(row.attack_count for row in rows) / self.window.duration if self.window.duration else 0.0
+        return (
+            sum(row.attack_count for row in rows) / self.window.duration
+            if self.window.duration
+            else 0.0
+        )
 
     def _dodge_rate(self, rows: list[Sample]) -> float:
-        return sum(row.dodge_count for row in rows) / self.window.duration if self.window.duration else 0.0
+        return (
+            sum(row.dodge_count for row in rows) / self.window.duration
+            if self.window.duration
+            else 0.0
+        )
 
     def _idle_ratio(self, rows: list[Sample]) -> float:
-        return sum(row.player_speed < self.params.idle_speed_eps for row in rows) / len(rows) if rows else 0.0
+        return (
+            sum(row.player_speed < self.params.idle_speed_eps for row in rows) / len(rows)
+            if rows
+            else 0.0
+        )
 
     def _closing_speed(self, rows: list[Sample]) -> float:
         if len(rows) < 2 or rows[-1].t == rows[0].t:
@@ -163,8 +199,14 @@ class FeatureExtractor:
         episodes = self._telegraph_episodes(rows)
         if not episodes:
             return 0.0
-        return sum(any(getattr(row, field) > 0 and start <= row.t <= end + self.params.telegraph_reaction_window
-                       for row in rows) for start, end in episodes) / len(episodes)
+        return sum(
+            any(
+                getattr(row, field) > 0
+                and start <= row.t <= end + self.params.telegraph_reaction_window
+                for row in rows
+            )
+            for start, end in episodes
+        ) / len(episodes)
 
     def _attack_after_telegraph_rate(self, rows):
         return self._episode_ratio(rows, "attack_count")
@@ -173,16 +215,69 @@ class FeatureExtractor:
         return self._episode_ratio(rows, "dodge_count")
 
     def _damage_taken_rate(self, rows):
-        return sum(row.damage_taken for row in rows) / self.window.duration if self.window.duration else 0.0
+        return (
+            sum(row.damage_taken for row in rows) / self.window.duration
+            if self.window.duration
+            else 0.0
+        )
 
     def _hit_and_run_index(self, rows: list[Sample]) -> float:
         attacks = [row.t for row in rows for _ in range(row.attack_count)]
         considered = retreating = 0
         for attack_t in attacks:
-            future = [row for row in rows if attack_t < row.t <= attack_t + self.params.hit_and_run_retreat_window]
+            future = [
+                row
+                for row in rows
+                if attack_t < row.t <= attack_t + self.params.hit_and_run_retreat_window
+            ]
             if len(future) < 2 or future[-1].t < attack_t + self.params.hit_and_run_retreat_window:
                 continue
             considered += 1
             if mean(row.player_radial_speed for row in future) >= self.params.retreat_min_speed:
                 retreating += 1
         return retreating / considered if considered else 0.0
+
+    def _moving(self, rows):
+        return [r for r in rows if r.player_speed >= self.params.idle_speed_eps]
+
+    def _approach_frac(self, rows):
+        moving = self._moving(rows)
+        return sum(r.player_radial_speed < -10 for r in moving) / len(moving) if moving else 0.0
+
+    def _retreat_frac(self, rows):
+        moving = self._moving(rows)
+        return sum(r.player_radial_speed > 10 for r in moving) / len(moving) if moving else 0.0
+
+    def _engage_frac(self, rows):
+        return (
+            sum(r.distance <= 1.5 * r.boss_melee_range for r in rows) / len(rows) if rows else 0.0
+        )
+
+    def _approach_episodes(self, rows):
+        return sum(
+            1
+            for i, r in enumerate(rows)
+            if r.player_radial_speed < -10 and (i == 0 or rows[i - 1].player_radial_speed >= -10)
+        )
+
+    def _attacks_per_approach(self, rows):
+        episodes = self._approach_episodes(rows)
+        return sum(r.attack_count for r in rows) / episodes if episodes else 0.0
+
+    def _punish_attack_ratio(self, rows):
+        attacks = sum(r.attack_count for r in rows)
+        return sum(r.attack_count for r in rows if r.boss_vulnerable) / attacks if attacks else 0.0
+
+    def _retreat_after_attack(self, rows):
+        attacks = [r.t for r in rows for _ in range(r.attack_count)]
+        if not attacks:
+            return 0.0
+        good = 0
+        for t in attacks:
+            future = [r for r in rows if t < r.t <= t + 0.6]
+            if future and sum(r.player_radial_speed > 10 for r in future) / len(future) >= 0.55:
+                good += 1
+        return good / len(attacks)
+
+    def _corner_frac(self, rows):
+        return sum(r.near_wall for r in rows) / len(rows) if rows else 0.0

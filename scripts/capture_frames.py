@@ -23,12 +23,10 @@ def main() -> int:
     ap.add_argument("--out", default="docs/screens")
     ap.add_argument("--config", default="base")
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--difficulty", default="medium",
-                    choices=["easy", "medium", "hard"])
+    ap.add_argument("--difficulty", default="medium", choices=["easy", "medium", "hard"])
     args = ap.parse_args()
 
     import pygame
-
     from countershift.core.config import load_config
     from countershift.core.types import BossMode
     from countershift.render.app import App
@@ -36,11 +34,7 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     cfg = load_config(args.config)
-    # use the medium preset so screenshots show representative HP numbers
-    pre = cfg.section("difficulty")["presets"][args.difficulty]
-    cfg = cfg.with_overrides({"boss.max_hp": pre["boss_hp"],
-                              "player_hp": pre["player_hp"],
-                              "player.max_hp": pre["player_hp"]})
+    cfg = cfg.with_difficulty(args.difficulty)
     app = App(cfg, debug_policy=True, seed=args.seed)
 
     def tick(n: int) -> None:
@@ -50,8 +44,9 @@ def main() -> int:
 
     def enter(mode: BossMode) -> None:
         for _ in range(600):
-            if app.fight.boss.can_switch() and (mode != BossMode.SLAM
-                                                or app.fight.boss.slam_cd <= 0):
+            if app.fight.boss.can_switch() and (
+                mode != BossMode.SLAM or app.fight.boss.slam_cd <= 0
+            ):
                 break
             tick(1)
         app.fight.request_mode(mode, "capture")
@@ -60,15 +55,26 @@ def main() -> int:
         app._render()
         path = out / f"{name}.png"
         pygame.image.save(app.logical, str(path))
-        print(f"  {path}  ({app.fight.boss.mode.value}, "
-              f"telegraph {app.fight.boss.telegraph_frac * 100:.0f}%)")
+        print(
+            f"  {path}  ({app.fight.boss.mode.value}, "
+            f"telegraph {app.fight.boss.telegraph_frac * 100:.0f}%)"
+        )
 
     tick(90)
-    enter(BossMode.CHASE); tick(40); shot("chase")
-    enter(BossMode.SLAM); tick(8); shot("slam_early")
-    tick(20); shot("slam")
-    enter(BossMode.SHIELD); tick(40); shot("shield")
-    enter(BossMode.RANGED); tick(45); shot("ranged")
+    enter(BossMode.CHASE)
+    tick(40)
+    shot("chase")
+    enter(BossMode.SLAM)
+    tick(8)
+    shot("slam_early")
+    tick(20)
+    shot("slam")
+    enter(BossMode.SHIELD)
+    tick(40)
+    shot("shield")
+    enter(BossMode.RANGED)
+    tick(45)
+    shot("ranged")
 
     pygame.quit()
     return 0

@@ -82,11 +82,11 @@ These are worth remembering, because they're the reason the testing loop matters
 | Engine (movement, walls, timing, config) | Simra | **done** |
 | Playable fight + all four boss modes | Simra | **done** |
 | Window, HUD, visuals, difficulty | Simra | **done** |
-| Recording what the player does | Hamza | not started |
-| Classifying play style (aggressive / defensive / hit-and-run) | Hamza | not started |
-| Rules-based boss that counters your style | Shehryar | not started |
-| Boss that *learns* to counter you | Shehryar | not started |
-| Graphs, static-vs-adaptive comparison | Shehryar + Hamza | not started |
+| Recording what the player does | Hamza | **done** |
+| Classifying play style (aggressive / defensive / hit-and-run) | Hamza | **done** |
+| Rules-based boss that counters your style | Shehryar | **done** |
+| Boss that *learns* to counter you | Shehryar | **done** |
+| Graphs, static-vs-adaptive comparison | Shehryar + Hamza | **implemented; regenerate reports** |
 
 So: **steps 1–2 of the 8 in the plan are finished.** That's the part that needs to exist
 before anyone else can start.

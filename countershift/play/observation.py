@@ -21,8 +21,9 @@ class Observation:
     receive the latest stable estimate without running a second sampler.
     """
 
-    def __init__(self, cfg, *, bus: EventBus, classifier=None, logger=None,
-                 style_true: str = "") -> None:
+    def __init__(
+        self, cfg, *, bus: EventBus, classifier=None, logger=None, style_true: str = ""
+    ) -> None:
         self.cfg = cfg
         self.bus = bus
         self.logger = logger
@@ -33,8 +34,11 @@ class Observation:
             float(cfg.get("telemetry.window_seconds", 6)),
             FeatureParams.from_config(cfg),
         )
-        inner = classifier or ClassifierFactory.build(
-            cfg.get("modeling.classifier", "rule"), cfg
+        inner = classifier or ClassifierFactory.build(cfg.get("modeling.classifier", "auto"), cfg)
+        if hasattr(inner, "manual_mode"):
+            inner.manual_mode = not bool(style_true)
+        self.classifier_name = getattr(
+            inner, "_classifier_name", cfg.get("modeling.classifier", "rule")
         )
         smooth = cfg.get("modeling.smoothing", {}) or {}
         self.estimator = SmoothedStyleEstimator(
@@ -42,6 +46,7 @@ class Observation:
             int(smooth.get("k", 3)),
             int(smooth.get("n", 5)),
             float(smooth.get("confidence_floor", 0.55)),
+            int(smooth.get("defensive_k", smooth.get("k", 3))),
         )
         self._warmup_seconds = float(cfg.get("modeling.warmup_exclude_seconds", 4.0))
         self.style = PlayerStyle.UNKNOWN
@@ -58,11 +63,11 @@ class Observation:
     def _empty_features() -> FeatureVector:
         return FeatureVector({name: 0.0 for name in FEATURE_NAMES}, 0.0, 0.0, 0)
 
-    def attach(self, fight) -> None:  # noqa: ANN001
+    def attach(self, fight) -> None:
         self._old_callback = fight.on_telemetry_tick
         fight.on_telemetry_tick = self.on_tick
 
-    def update(self, world: WorldSnapshot):  # noqa: ARG002
+    def update(self, world: WorldSnapshot):
         """Return ``(style, stable_hold_seconds, features)`` for the controller.
 
         Confidence remains available as ``self.confidence`` for HUD and telemetry;
@@ -70,7 +75,7 @@ class Observation:
         """
         return self.style, self.hold_time, self.last_features
 
-    def on_tick(self, snap, dt) -> None:  # noqa: ANN001
+    def on_tick(self, snap, dt) -> None:
         if self._old_callback:
             self._old_callback(snap, dt)
         self.tracker.tick(snap, dt)
@@ -98,8 +103,12 @@ class Observation:
             self.bus.emit(ev_style_update(snap.t, self.style, self.confidence, fv.values))
         if self.logger:
             self.logger.log_features(
-                fv, snap.boss.mode.value, self.style.value,
-                style_conf=self.confidence, player_hp=snap.player.hp, boss_hp=snap.boss.hp,
+                fv,
+                snap.boss.mode.value,
+                self.style.value,
+                style_conf=self.confidence,
+                player_hp=snap.player.hp,
+                boss_hp=snap.boss.hp,
             )
 
     def latest_counts(self) -> dict[str, float]:
@@ -123,6 +132,6 @@ class Observation:
             self.bus.unsubscribe(None, self.logger.log_event)
         self._old_callback = None
 
-    def close(self, outcome=None) -> None:  # noqa: ANN001
+    def close(self, outcome=None) -> None:
         if self.logger:
             self.logger.close(outcome or {})

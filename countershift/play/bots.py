@@ -13,32 +13,38 @@ def _unit(x: float, y: float) -> tuple[float, float]:
     return (x / norm, y / norm) if norm else (0.0, 0.0)
 
 
-def _to_boss(world) -> tuple[float, float]:  # noqa: ANN001
-    return _unit(world.boss.pos[0] - world.player.pos[0],
-                 world.boss.pos[1] - world.player.pos[1])
+def _to_boss(world) -> tuple[float, float]:
+    return _unit(world.boss.pos[0] - world.player.pos[0], world.boss.pos[1] - world.player.pos[1])
 
 
-def _distance(world) -> float:  # noqa: ANN001
+def _distance(world) -> float:
     dx = world.player.pos[0] - world.boss.pos[0]
     dy = world.player.pos[1] - world.boss.pos[1]
     return (dx * dx + dy * dy) ** 0.5
 
 
+def _punish_window(world) -> bool:
+    """Return whether committing is fair because the boss is vulnerable/recovering."""
+    return bool(
+        world.boss.is_vulnerable
+        or (not world.boss.telegraph_active and world.boss.mode_elapsed < 0.75)
+    )
+
+
 class BotController:
     name, archetype = "bot", "balanced"
 
-    def __init__(self, rng: Rng, *, reaction_delay: float = 0.22,
-                 aim_noise: float = 0.08) -> None:
+    def __init__(self, rng: Rng, *, reaction_delay: float = 0.22, aim_noise: float = 0.08) -> None:
         self.rng = rng
         self.reaction_delay = reaction_delay
         self.aim_noise = aim_noise
         self._view = None
         self._wait = 0.0
 
-    def reset(self, world) -> None:  # noqa: ANN001
+    def reset(self, world) -> None:
         self._view, self._wait = world, self.reaction_delay
 
-    def poll(self, dt: float, world) -> Intent:  # noqa: ANN001
+    def poll(self, dt: float, world) -> Intent:
         if self._view is None:
             self.reset(world)
         self._wait -= dt
@@ -47,10 +53,10 @@ class BotController:
             self._view, self._wait = world, self.reaction_delay
         return self._policy(self._view)
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         return Intent()
 
-    def _aim_at_boss(self, world) -> tuple[float, float]:  # noqa: ANN001
+    def _aim_at_boss(self, world) -> tuple[float, float]:
         """Aim at the boss with seeded angular noise for human-like misses."""
         dx = world.boss.pos[0] - world.player.pos[0]
         dy = world.boss.pos[1] - world.player.pos[1]
@@ -58,8 +64,12 @@ class BotController:
         return math.cos(angle), math.sin(angle)
 
     def describe(self) -> dict:
-        return {"name": self.name, "archetype": self.archetype,
-                "reaction_delay": self.reaction_delay, "aim_noise": self.aim_noise}
+        return {
+            "name": self.name,
+            "archetype": self.archetype,
+            "reaction_delay": self.reaction_delay,
+            "aim_noise": self.aim_noise,
+        }
 
 
 class RusherBot(BotController):
@@ -69,26 +79,33 @@ class RusherBot(BotController):
         super().__init__(rng, **kwargs)
         self.aggression, self.dodge_discipline = aggression, dodge_discipline
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         direction = _to_boss(world)
-        return Intent(direction, self._aim_at_boss(world),
-                      _distance(world) < 115 and self.rng.chance(self.aggression),
-                      world.boss.telegraph_active and self.rng.chance(self.dodge_discipline))
+        return Intent(
+            direction,
+            self._aim_at_boss(world),
+            (_distance(world) < 115 or (_punish_window(world) and _distance(world) < 180))
+            and self.rng.chance(self.aggression),
+            world.boss.telegraph_active and self.rng.chance(self.dodge_discipline),
+        )
 
 
 class KiterBot(BotController):
     name, archetype = "kiter", "opportunist"
 
-    def __init__(self, rng, *, target_radius=240.0, greed=0.20,
-                 dodge_discipline=0.70, **kwargs):
+    def __init__(self, rng, *, target_radius=240.0, greed=0.20, dodge_discipline=0.70, **kwargs):
         super().__init__(rng, **kwargs)
-        self.target_radius, self.greed, self.dodge_discipline = target_radius, greed, dodge_discipline
+        self.target_radius, self.greed, self.dodge_discipline = (
+            target_radius,
+            greed,
+            dodge_discipline,
+        )
 
-    def reset(self, world) -> None:  # noqa: ANN001
+    def reset(self, world) -> None:
         super().reset(world)
         self.state, self.timer, self._side, self.greedy = "kite", 0.0, 1.0, 0.2
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         self.timer -= 1 / 60
         direction = _to_boss(world)
         distance = _distance(world)
@@ -104,13 +121,15 @@ class KiterBot(BotController):
         if self.state in ("commit", "strike"):
             move = direction
         elif self.state == "retreat":
-            move = (-direction[0] - 0.35 * direction[1] * self._side,
-                    -direction[1] + 0.35 * direction[0] * self._side)
+            # A readable hit-and-run signature: retreat on the boss-player axis.
+            move = (-direction[0], -direction[1])
         elif self.target_radius - 80 < distance < self.target_radius + 60:
             move = (-direction[1] * self._side, direction[0] * self._side)
         else:
             move = (-direction[0], -direction[1]) if distance < 160 else direction
-        attack = self.state == "strike" or (self.state == "commit" and self.rng.chance(0.1 + self.greed * 0.1))
+        attack = self.state == "strike" or (
+            self.state == "commit" and self.rng.chance(0.1 + self.greed * 0.1)
+        )
         dodge = world.boss.telegraph_active and self.rng.chance(self.dodge_discipline)
         return Intent(_unit(*move), self._aim_at_boss(world), attack, dodge)
 
@@ -118,18 +137,31 @@ class KiterBot(BotController):
 class CamperBot(BotController):
     name, archetype = "camper", "turtle"
 
-    def __init__(self, rng, *, anchor_range=420.0, comfort_zone=200.0,
-                 dodge_discipline=0.90, **kwargs):
+    def __init__(
+        self, rng, *, anchor_range=420.0, comfort_zone=200.0, dodge_discipline=0.90, **kwargs
+    ):
         super().__init__(rng, **kwargs)
-        self.anchor_range, self.comfort_zone, self.dodge_discipline = anchor_range, comfort_zone, dodge_discipline
+        self.anchor_range, self.comfort_zone, self.dodge_discipline = (
+            anchor_range,
+            comfort_zone,
+            dodge_discipline,
+        )
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         direction = _to_boss(world)
         distance = _distance(world)
-        move = (-direction[0], -direction[1]) if distance < self.comfort_zone else (
-            direction if distance > self.anchor_range else (0.0, 0.0))
-        return Intent(move, self._aim_at_boss(world), distance < 115 and self.rng.chance(0.35),
-                      world.boss.telegraph_active and self.rng.chance(self.dodge_discipline))
+        move = (
+            (-direction[0], -direction[1])
+            if distance < self.comfort_zone
+            else (direction if distance > self.anchor_range else (0.0, 0.0))
+        )
+        return Intent(
+            move,
+            self._aim_at_boss(world),
+            (distance < 115 or (_punish_window(world) and distance < 180))
+            and self.rng.chance(0.35),
+            world.boss.telegraph_active and self.rng.chance(self.dodge_discipline),
+        )
 
 
 class RandomMoverBot(BotController):
@@ -139,18 +171,25 @@ class RandomMoverBot(BotController):
         super().__init__(rng, **kwargs)
         self.resample_interval, self.attack_prob = tuple(resample_interval), attack_prob
 
-    def reset(self, world) -> None:  # noqa: ANN001
+    def reset(self, world) -> None:
         super().reset(world)
         self._move, self._epoch = (0.0, 0.0), 0.0
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         self._epoch -= 1 / 60
         if self._epoch <= 0:
             self._epoch = self.rng.uniform(*self.resample_interval)
-            self._move = (_unit(self.rng.uniform(-1, 1), self.rng.uniform(-1, 1))
-                          if self.rng.chance(0.85) else (0.0, 0.0))
-        return Intent(self._move, self._aim_at_boss(world), self.rng.chance(self.attack_prob),
-                      self.rng.chance(0.03) and world.boss.telegraph_active)
+            self._move = (
+                _unit(self.rng.uniform(-1, 1), self.rng.uniform(-1, 1))
+                if self.rng.chance(0.85)
+                else (0.0, 0.0)
+            )
+        return Intent(
+            self._move,
+            self._aim_at_boss(world),
+            self.rng.chance(self.attack_prob) and (_distance(world) < 150 or _punish_window(world)),
+            self.rng.chance(0.03) and world.boss.telegraph_active,
+        )
 
 
 class BlendedBot(BotController):
@@ -161,13 +200,13 @@ class BlendedBot(BotController):
         self.a, self.b, self.alpha = a, b, alpha
         self.choice, self._epoch = a, 0.0
 
-    def reset(self, world) -> None:  # noqa: ANN001
+    def reset(self, world) -> None:
         super().reset(world)
         self.a.reset(world)
         self.b.reset(world)
         self._epoch = 0.0
 
-    def _policy(self, world) -> Intent:  # noqa: ANN001
+    def _policy(self, world) -> Intent:
         self._epoch -= 1 / 60
         dt = getattr(self, "_current_dt", 1 / 60)
         a, b = self.a.poll(dt, world), self.b.poll(dt, world)
@@ -185,56 +224,93 @@ class BlendedBot(BotController):
 class NoisyHumanBot(KiterBot):
     name, archetype = "noisy_human", "balanced"
 
-    def __init__(self, rng: Rng, *, reaction_delay: float = 0.26,
-                 aim_noise: float = 0.14) -> None:
+    def __init__(self, rng: Rng, *, reaction_delay: float = 0.26, aim_noise: float = 0.14) -> None:
         super().__init__(rng, reaction_delay=reaction_delay, aim_noise=aim_noise)
 
 
 class BotFactory:
     @staticmethod
-    def build(kind: str, rng: Rng, cfg=None) -> BotController:  # noqa: ANN001
+    def build(kind: str, rng: Rng, cfg=None, tier: str = "regular") -> BotController:
         reaction_delay = float(cfg.get("bots.reaction_delay", 0.22)) if cfg else 0.22
         aim_noise = float(cfg.get("bots.aim_noise", 0.08)) if cfg else 0.08
+        tier_cfg = (cfg.get(f"bots.tiers.{tier}", {}) if cfg else {}) or {}
+        reaction_delay *= float(tier_cfg.get("reaction_delay", 1.0))
+        aim_noise *= float(tier_cfg.get("aim_noise", 1.0))
+        discipline_mult = float(tier_cfg.get("dodge_discipline", 1.0))
+
+        def discipline(path, default):
+            return min(1.0, float(cfg.get(path, default)) * discipline_mult) if cfg else default
+
         if kind == "rusher":
-            return RusherBot(rng.fork("rusher"), reaction_delay=reaction_delay,
-                             aim_noise=aim_noise,
-                             aggression=float(cfg.get("bots.rusher.aggression", .95)) if cfg else .95,
-                             dodge_discipline=float(cfg.get("bots.rusher.dodge_discipline", .25)) if cfg else .25)
+            return RusherBot(
+                rng.fork("rusher"),
+                reaction_delay=reaction_delay,
+                aim_noise=aim_noise,
+                aggression=float(cfg.get("bots.rusher.aggression", 0.95)) if cfg else 0.95,
+                dodge_discipline=discipline("bots.rusher.dodge_discipline", 0.25),
+            )
         if kind == "kiter":
-            return KiterBot(rng.fork("kiter"), reaction_delay=reaction_delay,
-                            aim_noise=aim_noise,
-                            target_radius=float(cfg.get("bots.kiter.target_radius", 240)) if cfg else 240,
-                            greed=float(cfg.get("bots.kiter.greed", .2)) if cfg else .2,
-                            dodge_discipline=float(cfg.get("bots.kiter.dodge_discipline", .7)) if cfg else .7)
+            return KiterBot(
+                rng.fork("kiter"),
+                reaction_delay=reaction_delay,
+                aim_noise=aim_noise,
+                target_radius=float(cfg.get("bots.kiter.target_radius", 240)) if cfg else 240,
+                greed=float(cfg.get("bots.kiter.greed", 0.2)) if cfg else 0.2,
+                dodge_discipline=discipline("bots.kiter.dodge_discipline", 0.7),
+            )
         if kind == "camper":
-            return CamperBot(rng.fork("camper"), reaction_delay=reaction_delay,
-                             aim_noise=aim_noise,
-                             anchor_range=float(cfg.get("bots.camper.anchor_range", 420)) if cfg else 420,
-                             comfort_zone=float(cfg.get("bots.camper.comfort_zone", 200)) if cfg else 200,
-                             dodge_discipline=float(cfg.get("bots.camper.dodge_discipline", .9)) if cfg else .9)
+            return CamperBot(
+                rng.fork("camper"),
+                reaction_delay=reaction_delay,
+                aim_noise=aim_noise,
+                anchor_range=float(cfg.get("bots.camper.anchor_range", 420)) if cfg else 420,
+                comfort_zone=float(cfg.get("bots.camper.comfort_zone", 200)) if cfg else 200,
+                dodge_discipline=discipline("bots.camper.dodge_discipline", 0.9),
+            )
         if kind in ("random", "random_mover"):
-            return RandomMoverBot(rng.fork("random"), reaction_delay=reaction_delay,
-                                  aim_noise=aim_noise,
-                                  resample_interval=cfg.get("bots.random.resample_interval", [.5, 1.5]) if cfg else [.5, 1.5],
-                                  attack_prob=float(cfg.get("bots.random.attack_prob", .15)) if cfg else .15)
+            return RandomMoverBot(
+                rng.fork("random"),
+                reaction_delay=reaction_delay,
+                aim_noise=aim_noise,
+                resample_interval=cfg.get("bots.random.resample_interval", [0.5, 1.5])
+                if cfg
+                else [0.5, 1.5],
+                attack_prob=float(cfg.get("bots.random.attack_prob", 0.15)) if cfg else 0.15,
+            )
         if kind == "noisy_human":
             return NoisyHumanBot(
                 rng.fork("human"),
                 reaction_delay=float(cfg.get("bots.noisy_human.reaction_delay", 0.26))
-                if cfg else 0.26,
-                aim_noise=float(cfg.get("bots.noisy_human.aim_noise", 0.14))
-                if cfg else 0.14,
+                if cfg
+                else 0.26,
+                aim_noise=float(cfg.get("bots.noisy_human.aim_noise", 0.14)) if cfg else 0.14,
             )
         if kind == "blended":
             return BlendedBot(
                 rng,
-                RusherBot(rng.fork("a"), reaction_delay=reaction_delay,
-                          aim_noise=aim_noise, aggression=float(cfg.get("bots.rusher.aggression", .95)) if cfg else .95,
-                          dodge_discipline=float(cfg.get("bots.rusher.dodge_discipline", .25)) if cfg else .25),
-                KiterBot(rng.fork("b"), reaction_delay=reaction_delay,
-                         aim_noise=aim_noise, target_radius=float(cfg.get("bots.kiter.target_radius", 240)) if cfg else 240,
-                         greed=float(cfg.get("bots.kiter.greed", .2)) if cfg else .2,
-                         dodge_discipline=float(cfg.get("bots.kiter.dodge_discipline", .7)) if cfg else .7),
-                float(cfg.get("bots.blend_alpha", cfg.get("modeling.corpus.blend_max", .5)) if cfg else .5),
+                RusherBot(
+                    rng.fork("a"),
+                    reaction_delay=reaction_delay,
+                    aim_noise=aim_noise,
+                    aggression=float(cfg.get("bots.rusher.aggression", 0.95)) if cfg else 0.95,
+                    dodge_discipline=float(cfg.get("bots.rusher.dodge_discipline", 0.25))
+                    if cfg
+                    else 0.25,
+                ),
+                KiterBot(
+                    rng.fork("b"),
+                    reaction_delay=reaction_delay,
+                    aim_noise=aim_noise,
+                    target_radius=float(cfg.get("bots.kiter.target_radius", 240)) if cfg else 240,
+                    greed=float(cfg.get("bots.kiter.greed", 0.2)) if cfg else 0.2,
+                    dodge_discipline=float(cfg.get("bots.kiter.dodge_discipline", 0.7))
+                    if cfg
+                    else 0.7,
+                ),
+                float(
+                    cfg.get("bots.blend_alpha", cfg.get("modeling.corpus.blend_max", 0.5))
+                    if cfg
+                    else 0.5
+                ),
             )
         raise ValueError(f"unknown bot kind: {kind}")

@@ -16,9 +16,10 @@ DESIGN
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 
 from countershift.core.types import BossMode, PlayerStyle
 
@@ -59,18 +60,30 @@ class Event:
 # --------------------------------------------------------------------------- #
 # Convenience constructors — keep call sites readable
 # --------------------------------------------------------------------------- #
-def ev_style_update(t: float, style: PlayerStyle, confidence: float,
-                    features: dict[str, float] | None = None) -> Event:
-    return Event(EventKind.STYLE_UPDATE, t, {
-        "style": style.value, "confidence": round(confidence, 4),
-        "features": features or {},
-    })
+def ev_style_update(
+    t: float, style: PlayerStyle, confidence: float, features: dict[str, float] | None = None
+) -> Event:
+    return Event(
+        EventKind.STYLE_UPDATE,
+        t,
+        {
+            "style": style.value,
+            "confidence": round(confidence, 4),
+            "features": features or {},
+        },
+    )
 
 
 def ev_mode_switch(t: float, frm: BossMode, to: BossMode, reason: str = "") -> Event:
-    return Event(EventKind.MODE_SWITCH, t, {
-        "from": frm.value, "to": to.value, "reason": reason,
-    })
+    return Event(
+        EventKind.MODE_SWITCH,
+        t,
+        {
+            "from": frm.value,
+            "to": to.value,
+            "reason": reason,
+        },
+    )
 
 
 def ev_damage(t: float, target: str, amount: float, source: str) -> Event:

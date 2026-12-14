@@ -6,7 +6,7 @@ WHY THIS EXISTS
     artifact carries a version triple and loads refuse politely:
 
         { "artifact": "q_table", "version": "0.3.0",
-          "feature_schema": "1.1.0", "config_hash": "...",
+          "feature_schema": "1.2.0", "config_hash": "...",
           "created": "2026-11-xxT..Z", "payload": {...} }
 
     Load policy: mismatch on ``feature_schema`` -> hard error (silently using a stale
@@ -25,11 +25,12 @@ STATUS: STUB — schema agreed, bodies pending.
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-import json, os
-from datetime import datetime, timezone
 
 ARTIFACT_VERSION = "0.3.0"
 
@@ -58,14 +59,28 @@ class Store:
     def __init__(self, root: Path | str = "models") -> None:
         self.root = Path(root)
 
-    def save(self, name: str, payload: dict, *, feature_schema: str,
-             config_hash: str, binary: bool = False) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True); path = self.root / name
-        env = ArtifactEnvelope(name, feature_schema=feature_schema, config_hash=config_hash,
-                               created=datetime.now(timezone.utc).isoformat(), payload=payload)
+    def save(
+        self,
+        name: str,
+        payload: dict,
+        *,
+        feature_schema: str,
+        config_hash: str,
+        binary: bool = False,
+    ) -> Path:
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.root / name
+        env = ArtifactEnvelope(
+            name,
+            feature_schema=feature_schema,
+            config_hash=config_hash,
+            created=datetime.now(timezone.utc).isoformat(),
+            payload=payload,
+        )
         tmp = path.with_suffix(path.suffix + ".tmp")
         if binary:
             import joblib
+
             joblib.dump(env, tmp)
         else:
             tmp.write_bytes(json.dumps(env.__dict__, default=str).encode("utf-8"))
@@ -79,24 +94,34 @@ class Store:
             env = ArtifactEnvelope(**data)
         except (UnicodeDecodeError, json.JSONDecodeError):
             import joblib
+
             env = joblib.load(path)
             if not isinstance(env, ArtifactEnvelope):
-                raise ValueError(f"invalid artifact envelope: {path}")
-        if expect_schema and env.feature_schema != expect_schema: raise SchemaMismatch(f"expected {expect_schema}, got {env.feature_schema}")
+                raise ValueError(f"invalid artifact envelope: {path}") from None
+        if expect_schema and env.feature_schema != expect_schema:
+            raise SchemaMismatchError(f"expected {expect_schema}, got {env.feature_schema}")
         return env
 
     def exists(self, name: str) -> bool:
         return (self.root / name).exists()
 
     def list(self) -> list[str]:
-        return sorted(path.name for path in self.root.iterdir() if path.is_file()) if self.root.exists() else []
+        return (
+            sorted(path.name for path in self.root.iterdir() if path.is_file())
+            if self.root.exists()
+            else []
+        )
 
     def describe(self, name: str) -> dict[str, Any]:
         env = self.load(name)
-        return {"artifact": env.artifact, "version": env.version,
-                "feature_schema": env.feature_schema, "config_hash": env.config_hash,
-                "created": env.created}
+        return {
+            "artifact": env.artifact,
+            "version": env.version,
+            "feature_schema": env.feature_schema,
+            "config_hash": env.config_hash,
+            "created": env.created,
+        }
 
 
-class SchemaMismatch(RuntimeError):
+class SchemaMismatchError(RuntimeError):
     """Raised when a saved artifact was produced under a different feature schema."""

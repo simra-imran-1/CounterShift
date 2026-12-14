@@ -61,8 +61,14 @@ class Effect:
 class FxManager:
     """Bounded list of short-lived visual effects."""
 
-    def __init__(self, cap: int = 512, *, enabled: bool = True, shake_enabled: bool = True,
-                 hitstop_enabled: bool = True) -> None:
+    def __init__(
+        self,
+        cap: int = 512,
+        *,
+        enabled: bool = True,
+        shake_enabled: bool = True,
+        hitstop_enabled: bool = True,
+    ) -> None:
         self.cap = cap
         self.enabled = enabled
         self.shake_enabled = shake_enabled
@@ -71,14 +77,14 @@ class FxManager:
         self._hitstop_until = -1.0
         self._shake_amp = 0.0
         self._shake_until = 0.0
-        self._rng = random.Random(1234)      # visual-only jitter; never simulation
+        self._rng = random.Random(1234)  # visual-only jitter; never simulation
 
     # --- spawning -----------------------------------------------------------
     def spawn(self, kind: str, t: float, **kw) -> Effect | None:
         if not self.enabled:
             return None
         if len(self.effects) >= self.cap:
-            self.effects.pop(0)              # drop oldest rather than unbounded growth
+            self.effects.pop(0)  # drop oldest rather than unbounded growth
         effect = Effect(kind=kind, t0=t, ttl=kw.pop("ttl", 0.2), **kw)
         self.effects.append(effect)
         return effect
@@ -160,8 +166,12 @@ class FxManager:
         if alpha <= 4:
             return
         ghost = pygame.Surface((int(radius * 2 + 4), int(radius * 2 + 4)), pygame.SRCALPHA)
-        pygame.draw.circle(ghost, (*e.color, int(alpha)),
-                           (ghost.get_width() // 2, ghost.get_height() // 2), int(radius))
+        pygame.draw.circle(
+            ghost,
+            (*e.color, int(alpha)),
+            (ghost.get_width() // 2, ghost.get_height() // 2),
+            int(radius),
+        )
         surface.blit(ghost, (e.pos[0] - ghost.get_width() / 2, e.pos[1] - ghost.get_height() / 2))
 
     @staticmethod

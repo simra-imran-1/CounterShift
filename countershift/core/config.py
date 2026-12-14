@@ -48,7 +48,7 @@ class Config(Mapping[str, Any]):
 
     # --- construction -------------------------------------------------------
     @classmethod
-    def load(cls, path: str | Path) -> "Config":
+    def load(cls, path: str | Path) -> Config:
         """Load a YAML file into a Config."""
         p = Path(path)
         if not p.exists():
@@ -60,7 +60,7 @@ class Config(Mapping[str, Any]):
         return cls(data, source=str(p))
 
     @classmethod
-    def load_merged(cls, *paths: str | Path) -> "Config":
+    def load_merged(cls, *paths: str | Path) -> Config:
         """Deep-merge several YAML files left-to-right (base + experiment overlay)."""
         if not paths:
             raise ValueError("load_merged needs at least one path")
@@ -94,14 +94,14 @@ class Config(Mapping[str, Any]):
             raise KeyError(f"missing config value: {dotted!r} (source: {self.source})")
         return value
 
-    def section(self, dotted: str) -> "Config":
+    def section(self, dotted: str) -> Config:
         """Return a sub-tree as its own Config (for handing to a subsystem)."""
         value = self.require(dotted)
         if not isinstance(value, dict):
             raise TypeError(f"{dotted!r} is a {type(value).__name__}, not a section")
         return Config(value, source=f"{self.source}:{dotted}")
 
-    def with_overrides(self, overrides: Mapping[str, Any]) -> "Config":
+    def with_overrides(self, overrides: Mapping[str, Any]) -> Config:
         """Return a copy with ``{"boss.max_hp": 500}`` style overrides applied."""
         data = copy.deepcopy(self._data)
         for dotted, value in overrides.items():
@@ -111,6 +111,23 @@ class Config(Mapping[str, Any]):
                 node = node.setdefault(part, {})
             node[parts[-1]] = value
         return Config(data, source=f"{self.source}+overrides")
+
+    def with_difficulty(self, name: str | None = None) -> Config:
+        """Return a copy with the named balance preset resolved into live stats."""
+        difficulty = self.get("difficulty", {}) or {}
+        presets = difficulty.get("presets", {}) or {}
+        selected = name or difficulty.get("default", "medium")
+        if selected not in presets:
+            valid = ", ".join(sorted(presets)) or "<none>"
+            raise ValueError(f"unknown difficulty {selected!r}; valid difficulties: {valid}")
+        preset = presets[selected]
+        return self.with_overrides(
+            {
+                "difficulty.selected": selected,
+                "boss.max_hp": preset["boss_hp"],
+                "player.max_hp": preset["player_hp"],
+            }
+        )
 
     # --- reproducibility ----------------------------------------------------
     def to_dict(self) -> dict[str, Any]:

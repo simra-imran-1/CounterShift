@@ -19,33 +19,46 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def main() -> int:
     import argparse
     import json
+
     from countershift.core.config import load_config
     from countershift.modeling.dataset import CorpusBuilder
     from countershift.modeling.evaluate_model import evaluate, robustness_curve
     from countershift.modeling.style_classifier import ClassifierFactory
-    from countershift.telemetry.features import FEATURE_NAMES
-    from countershift.telemetry.features import FeatureVector
+    from countershift.telemetry.features import FEATURE_NAMES, FeatureVector
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--classifier", default="gnb", choices=["gnb", "rf", "kmeans", "rule"])
-    parser.add_argument("--corpus", default="assets/data/corpus_v1.1.0.csv")
+    parser.add_argument("--corpus", default="assets/data/corpus_v1.2.0.csv")
     parser.add_argument("--config", default="base")
+    parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default=None)
     args = parser.parse_args()
-    cfg = load_config(args.config)
-    df = CorpusBuilder.load(Path(args.corpus)); train, test = CorpusBuilder.split_by_fight(df); X, y, _ = CorpusBuilder.training_view(train)
-    model = ClassifierFactory.build(args.classifier, cfg).fit(X.to_numpy(), y)
+    cfg = load_config(args.config).with_difficulty(args.difficulty)
+    df = CorpusBuilder.load(Path(args.corpus))
+    train, test = CorpusBuilder.split_by_fight(df)
+    features, y, _ = CorpusBuilder.training_view(train)
+    model = ClassifierFactory.build(
+        args.classifier, cfg.with_overrides({"modeling.allow_unfitted": True})
+    ).fit(features.to_numpy(), y)
     Path("models").mkdir(exist_ok=True)
     model.save("models/style_classifier.joblib")
     if hasattr(model, "normaliser"):
         model.normaliser.save("models/scaler.json")
-    folds = (CorpusBuilder.group_kfold(train, min(5, max(2, train.fight_id.nunique())))
-             if train.fight_id.nunique() >= 2 else [])
+    folds = (
+        CorpusBuilder.group_kfold(train, min(5, max(2, train.fight_id.nunique())))
+        if train.fight_id.nunique() >= 2
+        else []
+    )
     values = test[list(FEATURE_NAMES)].to_numpy(dtype=float)
-    predictions = [model.predict(FeatureVector(dict(zip(FEATURE_NAMES, row)), 0.0, 1.0, 20)).style.value
-                   for row in values]
+    predictions = [
+        model.predict(
+            FeatureVector(dict(zip(FEATURE_NAMES, row, strict=False)), 0.0, 1.0, 20)
+        ).style.value
+        for row in values
+    ]
     report = evaluate(test.style_label.to_numpy(), predictions) if len(test) else {}
     report["classifier"] = args.classifier
     report["features"] = list(FEATURE_NAMES)
-    report["train_rows"] = len(X)
+    report["train_rows"] = len(features)
     report["test_rows"] = len(test)
     report["grouped_folds"] = len(folds)
     Path("reports").mkdir(exist_ok=True)

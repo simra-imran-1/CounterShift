@@ -22,7 +22,7 @@ import math
 from dataclasses import dataclass, field
 
 from countershift.core.types import BossMode, Vec2, WorldSnapshot
-from countershift.utils.geometry import normalize, perpendicular, rotate, deg_to_rad
+from countershift.utils.geometry import normalize
 
 
 @dataclass
@@ -33,11 +33,11 @@ class ModeContext:
     three callbacks that let a mode *do* something (deal damage, spawn a volley).
     """
 
-    boss: object                       # entities.boss.Boss
+    boss: object  # entities.boss.Boss
     world: WorldSnapshot
-    attack_melee: object               # callable(facing, reach, arc_deg, damage) -> None
-    spawn_volley: object               # callable(count, spread_deg) -> None
-    slam_impact: object                # callable(radius, damage, knockback) -> None
+    attack_melee: object  # callable(facing, reach, arc_deg, damage) -> None
+    spawn_volley: object  # callable(count, spread_deg) -> None
+    slam_impact: object  # callable(radius, damage, knockback) -> None
     rng: object = None
     state: dict = field(default_factory=dict)
 
@@ -75,8 +75,9 @@ class BossModeBase:
     def face_and_close(self, ctx: ModeContext, speed: float, dt: float) -> None:
         ctx.boss.move_toward(self.player_pos(ctx), speed, dt)
 
-    def kite_to_range(self, ctx: ModeContext, ideal: float, speed: float,
-                      dt: float, band: float = 60.0) -> None:
+    def kite_to_range(
+        self, ctx: ModeContext, ideal: float, speed: float, dt: float, band: float = 60.0
+    ) -> None:
         """Approach if too far, back off if too close, strafe when inside the band."""
         dist = self.distance_to_player(ctx)
         if dist > ideal + band:
@@ -129,8 +130,12 @@ class ChaseMode(BossModeBase):
         if s["phase"] == "windup":
             ctx.boss.halt()
             if s["t"] <= 0.0:
-                ctx.attack_melee(ctx.boss.facing, boss_stats.melee_range,
-                                 boss_stats.melee_arc_deg, boss_stats.melee_damage)
+                ctx.attack_melee(
+                    ctx.boss.facing,
+                    boss_stats.melee_range,
+                    boss_stats.melee_arc_deg,
+                    boss_stats.melee_damage,
+                )
                 s["phase"] = "active"
                 s["t"] = boss_stats.melee_active
             return None
@@ -165,8 +170,15 @@ class RangedMode(BossModeBase):
         if ctx.rng is not None:
             direction = 1 if ctx.rng.random() < 0.5 else -1
         ctx.state.clear()
-        ctx.state.update({"phase": "kite", "t": 0.0, "fire_cd": ctx.boss.stats.fire_interval,
-                          "strafe_dir": direction, "pressured": 0.0})
+        ctx.state.update(
+            {
+                "phase": "kite",
+                "t": 0.0,
+                "fire_cd": ctx.boss.stats.fire_interval,
+                "strafe_dir": direction,
+                "pressured": 0.0,
+            }
+        )
 
     def tick(self, ctx: ModeContext, dt: float) -> BossMode | None:
         s, bs = ctx.state, ctx.boss.stats
@@ -234,7 +246,7 @@ class ShieldMode(BossModeBase):
                 boss.halt()
 
             if boss.shield_blocked >= bs.shield_break_threshold:
-                s["phase"], s["t"] = "counter", bs.counter_window   # broken early
+                s["phase"], s["t"] = "counter", bs.counter_window  # broken early
             elif s["t"] <= 0.0:
                 s["phase"], s["t"] = "drop", bs.shield_drop_vulnerable
                 boss.shield_hp_mult = 1.0
@@ -244,9 +256,17 @@ class ShieldMode(BossModeBase):
         if s["phase"] == "counter":
             boss.shield_hp_mult = 1.0
             if s["t"] <= 0.0 or s["t"] > bs.counter_window - dt * 1.5:
-                ctx.attack_melee(normalize((self.player_pos(ctx)[0] - boss.pos[0],
-                                            self.player_pos(ctx)[1] - boss.pos[1])),
-                                 bs.melee_range, bs.melee_arc_deg, bs.counter_damage)
+                ctx.attack_melee(
+                    normalize(
+                        (
+                            self.player_pos(ctx)[0] - boss.pos[0],
+                            self.player_pos(ctx)[1] - boss.pos[1],
+                        )
+                    ),
+                    bs.melee_range,
+                    bs.melee_arc_deg,
+                    bs.counter_damage,
+                )
                 s["phase"], s["t"] = "drop", bs.shield_drop_vulnerable
                 boss.vulnerable_t = bs.shield_drop_vulnerable
             return None
@@ -300,7 +320,7 @@ class SlamMode(BossModeBase):
             return None
 
         if s["t"] <= 0.0:
-            return BossMode.REPOSITION      # D2: neutral beat after a committed mode
+            return BossMode.REPOSITION  # D2: neutral beat after a committed mode
         return None
 
 
@@ -344,7 +364,7 @@ class BossModeRegistry:
             raise KeyError(f"no mode registered for {mode!r}")
         return self._modes[mode]
 
-    def can_enter(self, boss, mode: BossMode) -> tuple[bool, str]:  # noqa: ANN001
+    def can_enter(self, boss, mode: BossMode) -> tuple[bool, str]:
         """Cooldown / availability rules. Returns (allowed, reason-if-not)."""
         if mode not in self._modes:
             return False, f"unknown mode {mode.value}"

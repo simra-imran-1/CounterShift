@@ -40,15 +40,20 @@ class ArenaView:
 
     # --- coordinate helper --------------------------------------------------
     def _p(self, pos) -> tuple[float, float]:
-        return (self.offset[0] + pos[0] * self.scale,
-                self.offset[1] + pos[1] * self.scale)
+        return (self.offset[0] + pos[0] * self.scale, self.offset[1] + pos[1] * self.scale)
 
     def _r(self, radius: float) -> float:
         return radius * self.scale
 
     # --- top level ----------------------------------------------------------
-    def draw(self, surface: pygame.Surface, snap: WorldSnapshot, fx=None,
-             boss_stats=None, player_stats=None) -> None:
+    def draw(
+        self,
+        surface: pygame.Surface,
+        snap: WorldSnapshot,
+        fx=None,
+        boss_stats=None,
+        player_stats=None,
+    ) -> None:
         self._draw_floor(surface)
         self._draw_telegraphs(surface, snap, boss_stats)
         self._draw_projectiles(surface, snap)
@@ -67,15 +72,18 @@ class ArenaView:
         fourth cell so the eye can judge distance, and an inset border glow so the play
         space looks *built* instead of being the colour the rectangles happen to be.
         """
-        rect = pygame.Rect(self.offset[0], self.offset[1],
-                           self.arena.width * self.scale, self.arena.height * self.scale)
+        rect = pygame.Rect(
+            self.offset[0],
+            self.offset[1],
+            self.arena.width * self.scale,
+            self.arena.height * self.scale,
+        )
 
         # depth gradient: darker at the top edge, lifting toward the viewer
         bands = 24
         for i in range(bands):
             f = i / (bands - 1)
-            band = pygame.Rect(rect.left, rect.top + rect.h * i / bands,
-                               rect.w, rect.h / bands + 1)
+            band = pygame.Rect(rect.left, rect.top + rect.h * i / bands, rect.w, rect.h / bands + 1)
             col = tuple(int(PALETTE.floor[j] * (0.78 + 0.30 * f)) for j in range(3))
             pygame.draw.rect(surface, col, band)
 
@@ -99,14 +107,12 @@ class ArenaView:
 
         # soft inner glow on the arena border: two passes, wide and faint then narrow
         glow = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-        pygame.draw.rect(glow, (*PALETTE.arena_glow, 60), rect.inflate(6, 6), 6,
-                         border_radius=8)
+        pygame.draw.rect(glow, (*PALETTE.arena_glow, 60), rect.inflate(6, 6), 6, border_radius=8)
         pygame.draw.rect(glow, (*PALETTE.arena_edge, 235), rect, 2, border_radius=4)
         surface.blit(glow, (0, 0))
 
     # --- telegraphs ---------------------------------------------------------
-    def _draw_telegraphs(self, surface: pygame.Surface, snap: WorldSnapshot,
-                         boss_stats) -> None:
+    def _draw_telegraphs(self, surface: pygame.Surface, snap: WorldSnapshot, boss_stats) -> None:
         boss = snap.boss
         if not boss.telegraph_active or boss_stats is None:
             return
@@ -124,8 +130,9 @@ class ArenaView:
         elif boss.mode == BossMode.RANGED:
             self._telegraph_lane(surface, snap, eased)
 
-    def _draw_dodge_window(self, surface: pygame.Surface, snap: WorldSnapshot,
-                           player_stats=None) -> None:
+    def _draw_dodge_window(
+        self, surface: pygame.Surface, snap: WorldSnapshot, player_stats=None
+    ) -> None:
         """Show the i-frame window on screen.
 
         Measured behaviour: a dodge pressed inside the last 0.18s before impact avoids
@@ -138,7 +145,7 @@ class ArenaView:
         boss = snap.boss
         if not boss.telegraph_active:
             return
-        if boss.telegraph_fraction < 0.80:      # roughly the final i-frame span
+        if boss.telegraph_fraction < 0.80:  # roughly the final i-frame span
             return
         pos = self._p(snap.player.pos)
         radius = self._r(player_stats.radius if player_stats else 14) * 2.2
@@ -148,8 +155,9 @@ class ArenaView:
         pygame.draw.circle(glow, (255, 255, 255, 235), pos, int(radius), 3)
         surface.blit(glow, (0, 0))
 
-    def _telegraph_ring(self, surface, snap: WorldSnapshot, boss_stats,
-                        eased: float, pulse: float) -> None:
+    def _telegraph_ring(
+        self, surface, snap: WorldSnapshot, boss_stats, eased: float, pulse: float
+    ) -> None:
         center = self._p(snap.boss.pos)
         full = self._r(boss_stats.slam_radius)
         radius = max(2.0, full * eased * pulse)
@@ -157,12 +165,12 @@ class ArenaView:
         pygame.draw.circle(overlay, (*PALETTE.telegraph, 26), center, int(radius))
         pygame.draw.circle(overlay, (*PALETTE.telegraph, 200), center, int(radius), 3)
         # inner danger core grows with the tell: readable urgency
-        pygame.draw.circle(overlay, (*PALETTE.danger, int(40 + 60 * eased)),
-                           center, int(radius * 0.55))
+        pygame.draw.circle(
+            overlay, (*PALETTE.danger, int(40 + 60 * eased)), center, int(radius * 0.55)
+        )
         surface.blit(overlay, (0, 0))
 
-    def _telegraph_arc(self, surface, snap: WorldSnapshot, boss_stats,
-                       eased: float) -> None:
+    def _telegraph_arc(self, surface, snap: WorldSnapshot, boss_stats, eased: float) -> None:
         center = self._p(snap.boss.pos)
         reach = self._r(boss_stats.melee_range) * (0.4 + 0.6 * eased)
         # Chase halts during wind-up; use the latched attack facing so the tell
@@ -180,8 +188,7 @@ class ArenaView:
         points = [center]
         for i in range(steps + 1):
             a = base_angle - half + (2 * half) * (i / steps)
-            points.append((center[0] + math.cos(a) * reach,
-                           center[1] + math.sin(a) * reach))
+            points.append((center[0] + math.cos(a) * reach, center[1] + math.sin(a) * reach))
         pygame.draw.polygon(overlay, (*PALETTE.telegraph, 60), points)
         pygame.draw.lines(overlay, (*PALETTE.telegraph, 220), False, points[1:], 3)
         surface.blit(overlay, (0, 0))
@@ -203,13 +210,12 @@ class ArenaView:
             pygame.draw.circle(surface, (255, 220, 190), pos, max(1, int(radius * 0.45)))
 
     # --- player -------------------------------------------------------------
-    def _draw_player(self, surface: pygame.Surface, snap: WorldSnapshot,
-                     player_stats) -> None:
+    def _draw_player(self, surface: pygame.Surface, snap: WorldSnapshot, player_stats) -> None:
         pos = self._p(snap.player.pos)
         radius = self._r(player_stats.radius if player_stats else 14)
 
         if snap.player.is_dodging:
-            pygame.draw.circle(surface, (*PALETTE.player_dash, ), pos, int(radius * 1.5), 2)
+            pygame.draw.circle(surface, (*PALETTE.player_dash,), pos, int(radius * 1.5), 2)
 
         # aim stub: the player must be able to read their own facing
         facing = snap.player.facing
@@ -229,8 +235,9 @@ class ArenaView:
         if snap.boss.is_vulnerable:
             pulse = 0.5 + 0.5 * math.sin(snap.t * 10.0)
             glow = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-            pygame.draw.circle(glow, (*PALETTE.boss_vulnerable, int(60 + 60 * pulse)),
-                               pos, int(radius * 1.9))
+            pygame.draw.circle(
+                glow, (*PALETTE.boss_vulnerable, int(60 + 60 * pulse)), pos, int(radius * 1.9)
+            )
             surface.blit(glow, (0, 0))
             color = PALETTE.boss_vulnerable
 
@@ -239,24 +246,33 @@ class ArenaView:
         if snap.boss.mode == BossMode.SHIELD:
             shield = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
             backward = math.atan2(snap.boss.vel[1], snap.boss.vel[0]) + math.pi
-            pygame.draw.arc(shield, (*PALETTE.boss_shielded, 220),
-                            pygame.Rect(pos[0] - radius * 1.25, pos[1] - radius * 1.25,
-                                        radius * 2.5, radius * 2.5),
-                            backward - 1.1, backward + 1.1, 6)
+            pygame.draw.arc(
+                shield,
+                (*PALETTE.boss_shielded, 220),
+                pygame.Rect(
+                    pos[0] - radius * 1.25, pos[1] - radius * 1.25, radius * 2.5, radius * 2.5
+                ),
+                backward - 1.1,
+                backward + 1.1,
+                6,
+            )
             surface.blit(shield, (0, 0))
 
     def _draw_silhouette(self, surface, pos, radius, mode: BossMode, color) -> None:
         if mode == BossMode.RANGED:
-            points = [(pos[0], pos[1] - radius), (pos[0] + radius, pos[1]),
-                      (pos[0], pos[1] + radius), (pos[0] - radius, pos[1])]
+            points = [
+                (pos[0], pos[1] - radius),
+                (pos[0] + radius, pos[1]),
+                (pos[0], pos[1] + radius),
+                (pos[0] - radius, pos[1]),
+            ]
             pygame.draw.polygon(surface, color, points)
             pygame.draw.polygon(surface, (20, 22, 30), points, 2)
         elif mode == BossMode.SLAM:
             points = []
             for i in range(6):
                 a = math.pi / 6 + i * math.pi / 3
-                points.append((pos[0] + math.cos(a) * radius,
-                               pos[1] + math.sin(a) * radius * 0.92))
+                points.append((pos[0] + math.cos(a) * radius, pos[1] + math.sin(a) * radius * 0.92))
             pygame.draw.polygon(surface, color, points)
             pygame.draw.polygon(surface, (30, 16, 16), points, 3)
         else:
@@ -265,8 +281,12 @@ class ArenaView:
             if mode == BossMode.CHASE:
                 for i in (-1, 0, 1):
                     tip = (pos[0] + i * radius * 0.45, pos[1] - radius * 1.25)
-                    pygame.draw.polygon(surface, color, [
-                        (pos[0] + i * radius * 0.45 - 5, pos[1] - radius * 0.7),
-                        (pos[0] + i * radius * 0.45 + 5, pos[1] - radius * 0.7),
-                        tip,
-                    ])
+                    pygame.draw.polygon(
+                        surface,
+                        color,
+                        [
+                            (pos[0] + i * radius * 0.45 - 5, pos[1] - radius * 0.7),
+                            (pos[0] + i * radius * 0.45 + 5, pos[1] - radius * 0.7),
+                            tip,
+                        ],
+                    )

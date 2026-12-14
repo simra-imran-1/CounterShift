@@ -1,6 +1,6 @@
 [project]
 name = "countershift"
-version = "0.2.0"
+version = "0.3.0"
 description = "An adaptive boss fight that learns to counter your play style"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Everything needed to play the game. Keep this tiny.
+# Everything needed to play the game.
 play = [
     "pygame>=2.5",
 ]

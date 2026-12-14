@@ -163,3 +163,33 @@ H9: ambiguous bot labels are retained for evaluation but excluded from supervise
 H10: live classification runs at the configurable `modeling.classify_interval` cadence.
 H11: random and blended bots choose decisions at seeded epochs, not every frame.
 H12: kiter behaviour includes a seeded fallback strike so hit-and-run is not boss-mode-specific.
+
+M15: The medium payoff matrix selects CHASE for HIT_AND_RUN. The earlier SLAM mapping
+was intuition-driven and is retained only as a fallback; the measured matrix shows
+CHASE has the highest kiter advantage.
+
+M16: SHIELD reflects 35% of damage absorbed while guarding. The previous 30-damage
+counter produced only a 0.086 advantage margin over the next-best rusher counter;
+reflection adds a fair repeated-hit cost without changing player stats, the counter
+damage range, or readable telegraph timings.
+## M12 — Shield counter tuning
+
+The 20-seed medium payoff matrix showed the intended SHIELD counter for rusher was
+slightly behind SLAM (`-0.394` versus `-0.368` advantage). The allowed T4.1 tuning
+range permits `counter_damage` from 14 to 30, so SHIELD counter damage was increased
+from 22 to 30. Difficulty presets, player stats, and telegraph durations were not
+changed. Re-run the payoff matrix and difficulty calibration before declaring G4 pass.
+
+## M13 — Slam radius tuning
+
+The updated payoff matrix still selected CHASE over the intended SLAM response for
+kiter by 0.174 advantage. The T4.1 allow-list permits SLAM radius from 140 to 185, so
+the radius was increased from 165 to 185 to catch wider retreat paths. Windup,
+difficulty presets, player stats, and other mode parameters were unchanged.
+
+## M14 — Slam cooldown tuning
+
+The radius change improved the kiter SLAM advantage but did not produce player or boss
+resolution within the 90-second cap. The T4.1 allow-list permits SLAM cooldown from
+3.0 to 5.0 seconds, so cooldown was reduced from 4.0 to 3.0 to provide more readable
+punish opportunities without changing windup duration or player stats.

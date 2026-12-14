@@ -26,7 +26,7 @@ class Projectile:
     vel: Vec2
     radius: float
     damage: float
-    friendly: bool          # True = player-owned, False = boss-owned
+    friendly: bool  # True = player-owned, False = boss-owned
     ttl: float
     homing: float = 0.0
     alive: bool = True
@@ -42,14 +42,16 @@ class ProjectilePool:
         self.dropped = 0
 
     # --- lifecycle ----------------------------------------------------------
-    def spawn(self, pos: Vec2, vel: Vec2, radius: float, damage: float,
-              friendly: bool, ttl: float = 4.0) -> Projectile | None:
+    def spawn(
+        self, pos: Vec2, vel: Vec2, radius: float, damage: float, friendly: bool, ttl: float = 4.0
+    ) -> Projectile | None:
         """Add a projectile. Returns None (and counts a drop) when the pool is full."""
         if len(self._items) >= self.capacity:
             self.dropped += 1
             return None
-        p = Projectile(pos=pos, vel=vel, radius=radius, damage=damage,
-                       friendly=friendly, ttl=ttl, prev_pos=pos)
+        p = Projectile(
+            pos=pos, vel=vel, radius=radius, damage=damage, friendly=friendly, ttl=ttl, prev_pos=pos
+        )
         self._items.append(p)
         return p
 
@@ -86,8 +88,7 @@ class ProjectilePool:
         connected: list[Projectile] = []
         remaining: list[Projectile] = []
         for p in self._items:
-            if _segment_hits_circle(p.prev_pos, p.pos, target_pos,
-                                    target_radius + p.radius):
+            if _segment_hits_circle(p.prev_pos, p.pos, target_pos, target_radius + p.radius):
                 connected.append(p)
             else:
                 remaining.append(p)
@@ -100,8 +101,9 @@ class ProjectilePool:
 
     def snapshots(self) -> tuple[ProjectileSnapshot, ...]:
         return tuple(
-            ProjectileSnapshot(pos=p.pos, vel=p.vel, radius=p.radius,
-                               friendly=p.friendly, lethal=p.damage > 0)
+            ProjectileSnapshot(
+                pos=p.pos, vel=p.vel, radius=p.radius, friendly=p.friendly, lethal=p.damage > 0
+            )
             for p in self._items
         )
 

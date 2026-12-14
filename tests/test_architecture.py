@@ -17,10 +17,17 @@ PKG = REPO_ROOT / "countershift"
 
 # package -> modules it must never import (by top-level package name)
 FORBIDDEN = {
-    "core": {"entities", "combat", "telemetry", "modeling", "policy", "play", "render",
-             "evaluation"},
-    "entities": {"combat", "telemetry", "modeling", "policy", "play", "render",
-                 "evaluation"},
+    "core": {
+        "entities",
+        "combat",
+        "telemetry",
+        "modeling",
+        "policy",
+        "play",
+        "render",
+        "evaluation",
+    },
+    "entities": {"combat", "telemetry", "modeling", "policy", "play", "render", "evaluation"},
     "combat": {"modeling", "policy", "play", "render", "evaluation"},
     "telemetry": {"policy", "play", "render", "evaluation"},
     "modeling": {"policy", "play", "render", "evaluation"},
@@ -80,8 +87,16 @@ def _raw_imports(path: Path) -> set[str]:
 
 def test_only_clock_and_app_import_time() -> None:
     """Wall-clock access must go through core/clock.py so the sim stays deterministic."""
-    allowed = {"clock.py", "app.py", "logging.py", "logger.py", "harness.py",
-               "store.py", "replay.py", "__main__.py"}
+    allowed = {
+        "clock.py",
+        "app.py",
+        "logging.py",
+        "logger.py",
+        "harness.py",
+        "store.py",
+        "replay.py",
+        "__main__.py",
+    }
     offenders = []
     for py in PKG.rglob("*.py"):
         if py.name in allowed:

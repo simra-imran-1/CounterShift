@@ -1,0 +1,4 @@
+# Explicit trained Gaussian Naive Bayes experiment overlay.
+modeling:
+  classifier: "gnb"
+  model_path: "models/style_classifier.joblib"

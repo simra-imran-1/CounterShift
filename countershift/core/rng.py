@@ -14,14 +14,15 @@ from __future__ import annotations
 
 import hashlib
 import random
-from typing import Sequence, TypeVar
+from collections.abc import Sequence
+from typing import TypeVar
 
 T = TypeVar("T")
 
 
 def _derive(seed: int, stream: str) -> int:
     """Stable 64-bit seed from (seed, stream path). Never use hash(): it is salted."""
-    digest = hashlib.blake2b(f"{seed}:{stream}".encode("utf-8"), digest_size=8).digest()
+    digest = hashlib.blake2b(f"{seed}:{stream}".encode(), digest_size=8).digest()
     return int.from_bytes(digest, "big")
 
 
@@ -33,7 +34,7 @@ class Rng:
         self.stream = stream
         self._r = random.Random(_derive(self.seed, stream))
 
-    def fork(self, name: str) -> "Rng":
+    def fork(self, name: str) -> Rng:
         """Independent stream, deterministic given the parent's (seed, stream)."""
         child = f"{self.stream}/{name}"
         return Rng(self.seed, child)
@@ -68,7 +69,7 @@ class Rng:
             return self._r.choice(options)
         roll = self._r.random() * total
         acc = 0.0
-        for option, weight in zip(options, weights):
+        for option, weight in zip(options, weights, strict=False):
             acc += weight
             if roll <= acc:
                 return option

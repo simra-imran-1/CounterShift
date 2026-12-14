@@ -46,10 +46,10 @@ import json
 import math
 from pathlib import Path
 
-from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot
 from countershift.core.rng import Rng
-from countershift.policy.rule_policy import COUNTER_TABLE
+from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot
 from countershift.policy.base import IntervalReport, PolicyConfig
+from countershift.policy.rule_policy import COUNTER_TABLE
 from countershift.telemetry.features import FeatureVector
 
 
@@ -84,11 +84,13 @@ class BanditTable:
         self.means[key] = old + (float(reward) - old) / count
 
     def to_json(self) -> dict:
-        return {"counts": {f"{s.value}|{m.value}": n for (s, m), n in self.counts.items()},
-                "means": {f"{s.value}|{m.value}": q for (s, m), q in self.means.items()}}
+        return {
+            "counts": {f"{s.value}|{m.value}": n for (s, m), n in self.counts.items()},
+            "means": {f"{s.value}|{m.value}": q for (s, m), q in self.means.items()},
+        }
 
     @classmethod
-    def from_json(cls, data: dict) -> "BanditTable":
+    def from_json(cls, data: dict) -> BanditTable:
         table = cls()
         for key, value in data.get("counts", {}).items():
             style, mode = key.split("|", 1)
@@ -100,11 +102,18 @@ class BanditTable:
 
     def as_frame(self):
         import pandas as pd
+
         rows = []
         for style in PlayerStyle:
             for mode in BossMode:
-                rows.append({"style": style.value, "mode": mode.value,
-                             "count": self.n(style, mode), "mean": self.q(style, mode)})
+                rows.append(
+                    {
+                        "style": style.value,
+                        "mode": mode.value,
+                        "count": self.n(style, mode),
+                        "mean": self.q(style, mode),
+                    }
+                )
         return pd.DataFrame(rows)
 
 
@@ -116,8 +125,15 @@ class BanditPolicy:
 
     name = "bandit_ucb"
 
-    def __init__(self, cfg: PolicyConfig | None = None, *, algorithm: str = "ucb1",
-                 c: float = 1.2, epsilon: float = 0.15, prior: str = "rule_table") -> None:
+    def __init__(
+        self,
+        cfg: PolicyConfig | None = None,
+        *,
+        algorithm: str = "ucb1",
+        c: float = 1.2,
+        epsilon: float = 0.15,
+        prior: str = "rule_table",
+    ) -> None:
         self.cfg = cfg or PolicyConfig()
         self.algorithm = algorithm
         self.name = "bandit_eps" if algorithm in {"epsilon", "epsilon_greedy"} else "bandit_ucb"
@@ -149,9 +165,14 @@ class BanditPolicy:
                         continue
                     self.table.update(style, mode, 1.0 if mode == COUNTER_TABLE[style] else 0.0)
 
-    def decide(self, world: WorldSnapshot, features: FeatureVector,
-               style: PlayerStyle, now: float,
-               available: list[BossMode] | None = None) -> Decision | None:
+    def decide(
+        self,
+        world: WorldSnapshot,
+        features: FeatureVector,
+        style: PlayerStyle,
+        now: float,
+        available: list[BossMode] | None = None,
+    ) -> Decision | None:
         """Pick an arm for ``style``; log whether the choice was exploration.
 
         TODO(build):
@@ -162,15 +183,24 @@ class BanditPolicy:
         if now - self._last_decision_t < self.cfg.decision_interval:
             return None
         self._last_decision_t = now
-        available = [m for m in (list(BossMode) if available is None else available)
-                     if m != BossMode.REPOSITION]
+        available = [
+            m
+            for m in (list(BossMode) if available is None else available)
+            if m != BossMode.REPOSITION
+        ]
         if not available:
             return None
         explore = False
         if style == PlayerStyle.UNKNOWN:
+            # UNKNOWN is a safety state, not an invitation to explore.  If the
+            # boss is already in CHASE, keep pressure stable until perception has
+            # evidence; the previous fallback to available[0] caused a CHASE/RANGED
+            # oscillation every decision interval.
+            if world.boss.mode == BossMode.CHASE:
+                return None
             target = COUNTER_TABLE[style]
             if target not in available:
-                target = available[0]
+                return None
         elif self.algorithm in {"epsilon", "epsilon_greedy"} and self.rng.chance(self.epsilon):
             target = self.rng.choice(available)
             explore = True
@@ -183,6 +213,12 @@ class BanditPolicy:
                 scores[mode] = self.table.q(style, mode) + bonus
             target = max(available, key=lambda mode: (scores[mode], -list(BossMode).index(mode)))
             explore = target not in {max(available, key=lambda m: self.table.q(style, m))}
+        if (
+            target != world.boss.mode
+            and world.boss.mode != BossMode.REPOSITION
+            and world.boss.mode_elapsed < max(1.5, self.cfg.decision_interval * 1.5)
+        ):
+            return None
         cap = self.cfg.explore_cap_per_fight * (self._fight_decisions + 1)
         if explore and self._explorations + 1 > cap + 1e-9:
             target = max(available, key=lambda mode: self.table.q(style, mode))
@@ -210,19 +246,45 @@ class BanditPolicy:
             self.table.update(*choice, report.reward(self.cfg.weights))
 
     def snapshot_state(self) -> dict:
-        return {"algorithm": self.algorithm, "table": self.table.to_json(),
-                "explorations": self._explorations}
+        return {
+            "algorithm": self.algorithm,
+            "table": self.table.to_json(),
+            "explorations": self._explorations,
+        }
 
     # --- persistence --------------------------------------------------------
     def save(self, path: str) -> None:
+        from countershift.telemetry.features import FEATURE_SCHEMA_VERSION
+
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps({"schema": "1.1.0", **self.snapshot_state()}, indent=2),
-                          encoding="utf-8")
+        target.write_text(
+            json.dumps(
+                {
+                    "schema": FEATURE_SCHEMA_VERSION,
+                    "feature_schema": FEATURE_SCHEMA_VERSION,
+                    "policy_kind": self.name,
+                    **self.snapshot_state(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
 
     def load(self, path: str, *, read_only: bool = False) -> None:
+        import warnings
+
+        from countershift.telemetry.features import FEATURE_SCHEMA_VERSION
+
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        if data.get("schema") != "1.1.0":
-            raise ValueError("bandit artifact feature schema mismatch")
+        if data.get("schema") != FEATURE_SCHEMA_VERSION:
+            warnings.warn(
+                "bandit artifact feature schema mismatch; starting fresh",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            self.table = BanditTable()
+            self._read_only = read_only
+            return
         self.table = BanditTable.from_json(data.get("table", data))
         self._read_only = read_only

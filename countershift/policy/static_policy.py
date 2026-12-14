@@ -19,9 +19,14 @@ class StaticPolicy:
     def reset(self, fight_seed: int) -> None:
         self._last_decision_t = float("-inf")
 
-    def decide(self, world: WorldSnapshot, features: FeatureVector,
-               style: PlayerStyle, now: float,
-               available: list[BossMode] | None = None) -> Decision | None:
+    def decide(
+        self,
+        world: WorldSnapshot,
+        features: FeatureVector,
+        style: PlayerStyle,
+        now: float,
+        available: list[BossMode] | None = None,
+    ) -> Decision | None:
         if now - self._last_decision_t < self.cfg.decision_interval:
             return None
         if world.boss.mode == self.mode:

@@ -6,6 +6,7 @@ keeps the whole suite pygame-free for the simulation tests.
 
 from __future__ import annotations
 
+import itertools
 import os
 
 import pytest
@@ -42,7 +43,7 @@ def _tick(app, frames: int) -> None:
 
 def test_app_builds_and_renders(app):
     _tick(app, 30)
-    app._render()                      # must not raise
+    app._render()  # must not raise
 
 
 def test_every_boss_mode_renders(app):
@@ -72,7 +73,7 @@ def test_telegraph_fraction_is_monotonic_during_a_wind_up(app):
         if snap.boss.mode == BossMode.SLAM and snap.boss.telegraph_active:
             seen.append(snap.boss.telegraph_fraction)
     assert seen, "slam never telegraphed"
-    assert all(b >= a - 1e-6 for a, b in zip(seen, seen[1:])), "telegraph went backwards"
+    assert all(b >= a - 1e-6 for a, b in itertools.pairwise(seen)), "telegraph went backwards"
     assert max(seen) > 0.5, "telegraph never grew"
 
 

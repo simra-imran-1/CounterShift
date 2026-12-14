@@ -18,9 +18,9 @@ STATUS: STUB — interface agreed, bodies pending.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
-import json
 
 from countershift.entities.intent import Intent
 
@@ -50,20 +50,31 @@ class ReplayRecorder:
         self.frames.clear()
 
     def record(self, t: float, intent: Intent, mode: str) -> None:
-        self.frames.append({"t": float(t), "mode": mode, "intent": {
-            "move": list(intent.move), "aim": list(intent.aim),
-            "attack_pressed": intent.attack_pressed, "dodge_pressed": intent.dodge_pressed,
-        }})
+        self.frames.append(
+            {
+                "t": float(t),
+                "mode": mode,
+                "intent": {
+                    "move": list(intent.move),
+                    "aim": list(intent.aim),
+                    "attack_pressed": intent.attack_pressed,
+                    "dodge_pressed": intent.dodge_pressed,
+                },
+            }
+        )
 
     def stop(self, path: Path) -> Path:
         if self.header is None:
             raise RuntimeError("replay recorder has not been started")
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = [{"type": "header", **self.header.__dict__},
-                 *({"type": "frame", **frame} for frame in self.frames)]
+        lines = [
+            {"type": "header", **self.header.__dict__},
+            *({"type": "frame", **frame} for frame in self.frames),
+        ]
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text("\n".join(json.dumps(line, sort_keys=True) for line in lines) + "\n",
-                       encoding="utf-8")
+        tmp.write_text(
+            "\n".join(json.dumps(line, sort_keys=True) for line in lines) + "\n", encoding="utf-8"
+        )
         tmp.replace(path)
         return path
 
@@ -81,13 +92,17 @@ class ReplaySource:
         self.frames = lines[1:]
         self.index = 0
 
-    def poll(self, dt: float, world):  # noqa: ANN001, ANN201
+    def poll(self, dt: float, world):
         if self.index >= len(self.frames):
             return Intent()
         data = self.frames[self.index]["intent"]
         self.index += 1
-        return Intent(tuple(data["move"]), tuple(data["aim"]),
-                      bool(data["attack_pressed"]), bool(data["dodge_pressed"]))
+        return Intent(
+            tuple(data["move"]),
+            tuple(data["aim"]),
+            bool(data["attack_pressed"]),
+            bool(data["dodge_pressed"]),
+        )
 
     def reset(self) -> None:
         self.index = 0

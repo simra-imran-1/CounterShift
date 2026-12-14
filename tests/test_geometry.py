@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import pytest
-
 from countershift.utils.geometry import (
     angle_between,
     clamp,
@@ -97,7 +97,7 @@ def test_ease_out_quad_endpoints():
     assert ease_out_quad(0.0) == 0.0
     assert ease_out_quad(1.0) == 1.0
     samples = [ease_out_quad(i / 20) for i in range(21)]
-    assert all(b >= a for a, b in zip(samples, samples[1:]))
+    assert all(b >= a for a, b in itertools.pairwise(samples))
     # clamps outside 0..1
     assert ease_out_quad(-1.0) == 0.0
     assert ease_out_quad(2.0) == 1.0
