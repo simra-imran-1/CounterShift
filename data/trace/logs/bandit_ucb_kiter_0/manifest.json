@@ -1,0 +1,19 @@
+{
+  "fight_id": "bandit_ucb_kiter_0",
+  "seed": 0,
+  "policy": "bandit_ucb",
+  "player_kind": "kiter",
+  "style_true": "hit_and_run",
+  "config_hash": "ef6c2d43e33f5498adb26c5456bf529f",
+  "feature_schema": "1.2.0",
+  "format_version": "1",
+  "logger": "countershift.telemetry.logger",
+  "created": "2026-12-12T18:59:44.153516+00:00",
+  "closed": "2026-12-12T18:59:44.334833+00:00",
+  "outcome": {
+    "outcome": "draw",
+    "duration": 90.017,
+    "damage_dealt": 570.0,
+    "damage_taken": 378.0
+  }
+}

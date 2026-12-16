@@ -30,19 +30,19 @@ Vec2: TypeAlias = tuple[float, float]
 class PlayerStyle(str, Enum):
     """Output label of the player-style classifier."""
 
-    AGGRESSIVE = "aggressive"      # closes distance, attacks constantly, dodges rarely
-    DEFENSIVE = "defensive"        # keeps range, waits for openings, dodges a lot
-    HIT_AND_RUN = "hit_and_run"    # burst in, strike, retreat — the hard one
-    UNKNOWN = "unknown"            # warm-up / not enough window data yet
+    AGGRESSIVE = "aggressive"  # closes distance, attacks constantly, dodges rarely
+    DEFENSIVE = "defensive"  # keeps range, waits for openings, dodges a lot
+    HIT_AND_RUN = "hit_and_run"  # burst in, strike, retreat — the hard one
+    UNKNOWN = "unknown"  # warm-up / not enough window data yet
 
 
 class BossMode(str, Enum):
     """The boss's behavior modes == the agent's actions."""
 
-    CHASE = "chase"        # melee pressure, closes distance, telegraph -> swipe
-    RANGED = "ranged"      # keeps distance, fires projectiles
-    SHIELD = "shield"      # defensive stance, blocks/reduces damage, counter-attacks
-    SLAM = "slam"          # area attack with wind-up telegraph, deny space
+    CHASE = "chase"  # melee pressure, closes distance, telegraph -> swipe
+    RANGED = "ranged"  # keeps distance, fires projectiles
+    SHIELD = "shield"  # defensive stance, blocks/reduces damage, counter-attacks
+    SLAM = "slam"  # area attack with wind-up telegraph, deny space
     REPOSITION = "reposition"  # neutral/transition mode (between committed modes)
 
 
@@ -50,10 +50,10 @@ class BossMode(str, Enum):
 # Player "personality" archetypes used by bots + (later) an EMA of the human
 # --------------------------------------------------------------------------- #
 class Archetype(str, Enum):
-    BERSERKER = "berserker"        # very aggressive, greedy, low dodge
-    TURTLE = "turtle"              # defensive, high dodge, punishes whiffs
-    OPPORTUNIST = "opportunist"    # hit-and-run, reads telegraphs
-    BALANCED = "balanced"          # human-average baseline
+    BERSERKER = "berserker"  # very aggressive, greedy, low dodge
+    TURTLE = "turtle"  # defensive, high dodge, punishes whiffs
+    OPPORTUNIST = "opportunist"  # hit-and-run, reads telegraphs
+    BALANCED = "balanced"  # human-average baseline
 
 
 # --------------------------------------------------------------------------- #
@@ -67,7 +67,7 @@ class Action(str, Enum):
 
 
 class FightPhase(str, Enum):
-    WARMUP = "warmup"      # AI observes, does not adapt
+    WARMUP = "warmup"  # AI observes, does not adapt
     ADAPTING = "adapting"  # full loop active
     FINISHED = "finished"
 
@@ -75,7 +75,7 @@ class FightPhase(str, Enum):
 class Outcome(str, Enum):
     PLAYER_WIN = "player_win"
     BOSS_WIN = "boss_win"
-    DRAW = "draw"          # timeout / mutual death
+    DRAW = "draw"  # timeout / mutual death
     ABORTED = "aborted"
 
 
@@ -108,7 +108,7 @@ class BossSnapshot:
     telegraph_active: bool
     telegraph_remaining: float
     telegraph_fraction: float  # 0 at the start of a wind-up, 1 when it fires
-    is_vulnerable: bool       # true during shield drop / post-slam recovery
+    is_vulnerable: bool  # true during shield drop / post-slam recovery
 
 
 @dataclass(slots=True)
@@ -120,7 +120,7 @@ class WorldSnapshot:
     arena_h: float
     player: PlayerSnapshot
     boss: BossSnapshot
-    projectiles: tuple["ProjectileSnapshot", ...] = field(default_factory=tuple)
+    projectiles: tuple[ProjectileSnapshot, ...] = field(default_factory=tuple)
     phase: FightPhase = FightPhase.WARMUP
 
 
@@ -129,7 +129,7 @@ class ProjectileSnapshot:
     pos: Vec2
     vel: Vec2
     radius: float
-    friendly: bool   # True = player-owned
+    friendly: bool  # True = player-owned
     lethal: bool
 
 
@@ -141,7 +141,9 @@ class Decision:
     """What the adaptation layer returns to the boss FSM each control tick."""
 
     mode: BossMode
-    confidence: float          # 0..1, shown in the debug HUD
-    reason: str                # human-readable, shown in HUD + logs
+    confidence: float  # 0..1, shown in the debug HUD
+    reason: str  # human-readable, shown in HUD + logs
     player_style: PlayerStyle  # what it believed when it decided
-    policy_name: str           # "rule_based" | "bandit_ucb" | "q_learning" ...
+    policy_name: str  # "rule_based" | "bandit_ucb" | "q_learning" ...
+    exploratory: bool = False
+    requires_windup: bool = True

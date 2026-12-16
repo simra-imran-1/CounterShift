@@ -129,7 +129,7 @@ edit, not a quiet drift.
   on a person.
 - **Where it lives:** `play/bots.py`, `modeling/dataset.py`, `docs/04` §7.
 
-### D0d · Twelve features, not four
+### D0d · Ten features, not four
 - **Status:** DECIDED · **Owner:** skeleton · **Blocks:** M3, M7
 - **Decision:** ship the proposal's 4 features plus 6 separation features (notably
   `hit_and_run_index` and `range_volatility`), and report the 4-feature ablation.
@@ -148,3 +148,48 @@ edit, not a quiet drift.
 | Sound design beyond 3–4 cues | M11 | readability can carry the fight without audio |
 | Difficulty settings for the human player | M11 | one difficulty is enough for the demo |
 | Persisting player profiles across sessions | post-v1 | needs the human-session data first |
+
+## Hamza implementation decisions H1-H12
+
+H1: corpus simulation lives in `play/corpus.py`; `modeling/dataset.py` accepts injected runners.
+H2: `play/observation.py` is the single live telemetry/classifier integration seam.
+H3: missing dodge and telegraph events are derived from snapshot edges without double-counting.
+H4: hit-and-run uses radial player speed rather than distance alone.
+H5: rule thresholds operate on raw features and are configuration-overridable.
+H6: model artifacts own their normalisation contract.
+H7: schema mismatches are rejected instead of loading stale models.
+H8: corpus writing falls back from Parquet to CSV when `pyarrow` is unavailable.
+H9: ambiguous bot labels are retained for evaluation but excluded from supervised training.
+H10: live classification runs at the configurable `modeling.classify_interval` cadence.
+H11: random and blended bots choose decisions at seeded epochs, not every frame.
+H12: kiter behaviour includes a seeded fallback strike so hit-and-run is not boss-mode-specific.
+
+M15: The medium payoff matrix selects CHASE for HIT_AND_RUN. The earlier SLAM mapping
+was intuition-driven and is retained only as a fallback; the measured matrix shows
+CHASE has the highest kiter advantage.
+
+M16: SHIELD reflects 35% of damage absorbed while guarding. The previous 30-damage
+counter produced only a 0.086 advantage margin over the next-best rusher counter;
+reflection adds a fair repeated-hit cost without changing player stats, the counter
+damage range, or readable telegraph timings.
+## M12 — Shield counter tuning
+
+The 20-seed medium payoff matrix showed the intended SHIELD counter for rusher was
+slightly behind SLAM (`-0.394` versus `-0.368` advantage). The allowed T4.1 tuning
+range permits `counter_damage` from 14 to 30, so SHIELD counter damage was increased
+from 22 to 30. Difficulty presets, player stats, and telegraph durations were not
+changed. Re-run the payoff matrix and difficulty calibration before declaring G4 pass.
+
+## M13 — Slam radius tuning
+
+The updated payoff matrix still selected CHASE over the intended SLAM response for
+kiter by 0.174 advantage. The T4.1 allow-list permits SLAM radius from 140 to 185, so
+the radius was increased from 165 to 185 to catch wider retreat paths. Windup,
+difficulty presets, player stats, and other mode parameters were unchanged.
+
+## M14 — Slam cooldown tuning
+
+The radius change improved the kiter SLAM advantage but did not produce player or boss
+resolution within the 90-second cap. The T4.1 allow-list permits SLAM cooldown from
+3.0 to 5.0 seconds, so cooldown was reduced from 4.0 to 3.0 to provide more readable
+punish opportunities without changing windup duration or player stats.

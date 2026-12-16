@@ -27,16 +27,22 @@ TWO THINGS THIS APP DOES THAT ARE NOT OBVIOUS
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pygame
 
 from countershift.core.config import Config
 from countershift.core.events import Event, EventBus, EventKind
-from countershift.core.types import BossMode, Outcome
-from countershift.entities.intent import Intent
+from countershift.core.rng import Rng
+from countershift.core.types import BossMode
+from countershift.play.ai_controller import AIController
+from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight
+from countershift.play.observation import Observation
+from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
 from countershift.render.arena_view import ArenaView
 from countershift.render.fx import FxManager
-from countershift.render.hud import ARENA_X, TOP_BAND_H, Hud, HudConfig
+from countershift.render.hud import Hud, HudConfig
 from countershift.render.input import KeyboardSource
 from countershift.render.theme import METRICS, PALETTE, TIMING
 
@@ -44,14 +50,26 @@ from countershift.render.theme import METRICS, PALETTE, TIMING
 class App:
     """Pygame application shell."""
 
-    def __init__(self, cfg: Config, *, player_kind: str = "human",
-                 debug_policy: bool = False, seed: int = 0,
-                 record: bool = False) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        *,
+        player_kind: str = "human",
+        debug_policy: bool = False,
+        seed: int = 0,
+        record: bool | None = None,
+        policy: str = "rule_based",
+        fresh: bool = False,
+    ) -> None:
         self.cfg = cfg
         self.debug_policy = debug_policy
         self.seed = seed
-        self.record = record
+        # Adaptive human sessions are evidence by default; debug-cycle sessions
+        # remain disposable unless explicitly requested.
+        self.record = (policy != "debug" and not debug_policy) if record is None else record
+        self.fresh = fresh
         self.player_kind = player_kind
+        self.policy_name = policy
 
         pygame.init()
         pygame.display.set_caption("CounterShift")
@@ -59,21 +77,25 @@ class App:
             pygame.font.init()
 
         self.logical = pygame.Surface((METRICS.logical_w, METRICS.logical_h))
-        self.screen = pygame.display.set_mode((METRICS.logical_w, METRICS.logical_h),
-                                              pygame.RESIZABLE)
+        self.screen = pygame.display.set_mode(
+            (METRICS.logical_w, METRICS.logical_h), pygame.RESIZABLE
+        )
         self.window = pygame.display.get_surface().get_size()
         self.render_clock = pygame.time.Clock()
 
         self.bus = EventBus(max_log=10_000)
         self.fx = FxManager(
-            enabled=self.cfg.get("display.screen_shake", True) or True,
+            enabled=bool(self.cfg.get("display.fx_enabled", True)),
             shake_enabled=bool(self.cfg.get("display.screen_shake", True)),
             hitstop_enabled=bool(self.cfg.get("display.hitstop", True)),
         )
-        self.hud = Hud((METRICS.logical_w, METRICS.logical_h), HudConfig(
-            show_ai_panel=True,
-            show_fps=bool(self.cfg.get("display.show_fps", False)),
-        ))
+        self.hud = Hud(
+            (METRICS.logical_w, METRICS.logical_h),
+            HudConfig(
+                show_ai_panel=True,
+                show_fps=bool(self.cfg.get("display.show_fps", False)),
+            ),
+        )
         self._wire_events()
 
         self.fight = self._new_fight()
@@ -87,23 +109,81 @@ class App:
 
     # --- setup --------------------------------------------------------------
     def _new_fight(self) -> Fight:
-        fight = Fight(self.cfg, seed=self.seed, bus=self.bus,
-                      player_kind=self.player_kind,
-                      policy="debug_cycle" if self.debug_policy else "manual")
-        fight.on_step = self._on_step          # FX hook (simulation stays unaware)
+        player_controller = None
+        if self.player_kind != "human":
+            player_controller = BotFactory.build(
+                self.player_kind, Rng(self.seed, "app/bot"), self.cfg
+            )
+        fight = Fight(
+            self.cfg,
+            seed=self.seed,
+            bus=self.bus,
+            player_kind=self.player_kind,
+            player_controller=player_controller,
+            policy="debug_cycle" if self.debug_policy else self.policy_name,
+        )
+        fight.on_step = self._on_step  # FX hook (simulation stays unaware)
+        logger = None
+        if self.record:
+            from countershift.telemetry.logger import FightLogger
+
+            log_root = Path(self.cfg.get("telemetry.log.out_dir", "data/fights"))
+            fight_id = f"human_{self.policy_name}_{self.seed}"
+            logger = FightLogger(
+                log_root,
+                fight_id,
+                {
+                    "fight_id": fight_id,
+                    "seed": self.seed,
+                    "policy": self.policy_name,
+                    "player_kind": self.player_kind,
+                    "config_hash": self.cfg.cfg_hash(),
+                    "feature_schema": self.cfg.get("meta.feature_schema", "1.2.0"),
+                },
+            )
+        self.observation = Observation(self.cfg, bus=self.bus, logger=logger)
+        self.observation.attach(fight)
+        if not self.debug_policy:
+            policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+            persist_key = (
+                "policy.bandit.persist"
+                if self.policy_name.startswith("bandit")
+                else "policy.qlearning.persist"
+            )
+            persist_path = self.cfg.get(persist_key, "")
+            if (
+                not self.fresh
+                and persist_path
+                and Path(persist_path).exists()
+                and hasattr(policy, "load")
+            ):
+                policy.load(persist_path)
+            controller = AIController(
+                fight,
+                policy,
+                PolicyGuard(GuardConfig.from_config(self.cfg)),
+                self.observation,
+                self.cfg,
+            )
+            fight.attach_ai(controller)
+            self.ai_controller = controller
+        else:
+            self.ai_controller = None
         return fight
 
     def _make_view(self) -> ArenaView:
         """Fit the arena into the framed stage between the two HUD bands."""
-        from countershift.render.hud import ARENA_X, ARENA_Y, BOTTOM_BAND_H, TOP_BAND_H
+        from countershift.render.hud import ARENA_X, ARENA_Y, BOTTOM_BAND_H
 
         top = ARENA_Y
         bottom = METRICS.logical_h - BOTTOM_BAND_H - 8
         avail_w = METRICS.logical_w - ARENA_X * 2
         avail_h = bottom - top
         scale = min(avail_w / self.fight.arena.width, avail_h / self.fight.arena.height)
-        offset = (ARENA_X + (avail_w - self.fight.arena.width * scale) / 2,
-                  top + (avail_h - self.fight.arena.height * scale) / 2)
+        offset = (
+            ARENA_X + (avail_w - self.fight.arena.width * scale) / 2,
+            top + (avail_h - self.fight.arena.height * scale) / 2,
+        )
         return ArenaView(self.fight.arena, scale=scale, offset=offset)
 
     def _wire_events(self) -> None:
@@ -118,8 +198,11 @@ class App:
                 self.fx.burst(t, self.fight.player.pos, PALETTE.danger, count=8)
                 self.fx.shake(t, TIMING.screen_shake_hit, 4.0)
             if bool(self.cfg.get("display.damage_numbers", True)) and amount >= 1:
-                target = (self.fight.boss.pos if ev.kind == EventKind.PLAYER_ATTACK_HIT
-                          else self.fight.player.pos)
+                target = (
+                    self.fight.boss.pos
+                    if ev.kind == EventKind.PLAYER_ATTACK_HIT
+                    else self.fight.player.pos
+                )
                 self.fx.floater(t, target, f"{amount:.0f}")
 
         def on_slam(ev: Event) -> None:
@@ -127,15 +210,22 @@ class App:
             self.fx.burst(ev.t, self.fight.boss.pos, PALETTE.danger, count=18)
 
         def on_mode(ev: Event) -> None:
-            self.fx.spawn("burst", ev.t, ttl=0.3, pos=self.fight.boss.pos,
-                          color=(200, 200, 220), params={"count": 12})
+            self.fx.spawn(
+                "burst",
+                ev.t,
+                ttl=0.3,
+                pos=self.fight.boss.pos,
+                color=(200, 200, 220),
+                params={"count": 12},
+            )
 
         self.bus.subscribe(EventKind.PLAYER_ATTACK_HIT, on_hit)
         self.bus.subscribe(EventKind.PLAYER_DAMAGED, on_hit)
         self.bus.subscribe(EventKind.SHIELD_BLOCK, on_hit)
         self.bus.subscribe(EventKind.MODE_SWITCH, on_mode)
-        self.bus.subscribe(None, lambda ev: on_slam(ev) if ev.data.get("source") == "slam"
-                           else None)
+        self.bus.subscribe(
+            None, lambda ev: on_slam(ev) if ev.data.get("source") == "slam" else None
+        )
 
     # --- FX hook ------------------------------------------------------------
     def _on_step(self, snap, dt: float) -> None:
@@ -153,7 +243,8 @@ class App:
         self._debug_mode_timer = 0.0
         self._debug_mode_idx = (self._debug_mode_idx + 1) % 4
         target = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM][
-            self._debug_mode_idx]
+            self._debug_mode_idx
+        ]
         self.fight.request_mode(target, reason="debug cycle (no AI yet)")
 
     # --- input --------------------------------------------------------------
@@ -172,15 +263,35 @@ class App:
                     self.hud.cfg.show_debug = not self.hud.cfg.show_debug
                 elif ev.key == pygame.K_F2:
                     self.debug_policy = not self.debug_policy
-                    self.fight.policy = ("debug_cycle" if self.debug_policy else "manual")
-                elif ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4) \
-                        and self.debug_policy:
-                    mode = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD,
-                            BossMode.SLAM][ev.key - pygame.K_1]
+                    self._set_brain(self.debug_policy)
+                elif (
+                    ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4) and self.debug_policy
+                ):
+                    mode = [BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM][
+                        ev.key - pygame.K_1
+                    ]
                     self.fight.request_mode(mode, reason="manual override")
             if ev.type == pygame.VIDEORESIZE:
                 self.arena_view = self._make_view()
         return True
+
+    def _set_brain(self, debug: bool) -> None:
+        """Attach exactly one driver: debug cycling or the configured AI brain."""
+        self.debug_policy = debug
+        self.fight.on_ai_tick = None
+        self.ai_controller = None
+        if debug:
+            self.fight.policy = "debug_cycle"
+            return
+        policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+        self.ai_controller = AIController(
+            self.fight,
+            policy,
+            PolicyGuard(GuardConfig.from_config(self.cfg)),
+            self.observation,
+            self.cfg,
+        )
+        self.fight.attach_ai(self.ai_controller)
 
     def _aim_from_mouse(self) -> None:
         mx, my = pygame.mouse.get_pos()
@@ -192,6 +303,10 @@ class App:
 
     def _restart(self) -> None:
         self.seed += 1
+        if hasattr(self, "observation"):
+            if self.record:
+                self.observation.close({"outcome": "restarted"})
+            self.observation.detach()
         self.bus.reset()
         self.fx.clear()
         self.fight = self._new_fight()
@@ -200,7 +315,7 @@ class App:
         self.paused = False
 
     # --- main loop ----------------------------------------------------------
-    def run(self) -> "object | None":
+    def run(self) -> object | None:
         accumulator = 0.0
         fixed_dt = self.fight.clock.dt
 
@@ -215,6 +330,11 @@ class App:
                 accumulator += dt
                 steps = 0
                 while accumulator >= fixed_dt and steps < 5:
+                    if self.fx.hitstop_active(self.fight.clock.now):
+                        self.fx.advance_real_time(fixed_dt)
+                        accumulator -= fixed_dt
+                        steps += 1
+                        continue
                     intent = self.keyboard.poll(fixed_dt, self.fight.snapshot())
                     self._debug_brain(fixed_dt)
                     alive = self.fight.step(intent)
@@ -222,11 +342,26 @@ class App:
                     steps += 1
                     if not alive or self.fight.is_over:
                         self.result = self.fight.result()
+                        if self.ai_controller is not None:
+                            persist_key = (
+                                "policy.bandit.persist"
+                                if self.policy_name.startswith("bandit")
+                                else "policy.qlearning.persist"
+                            )
+                            persist_path = self.cfg.get(persist_key, "")
+                            if persist_path and hasattr(self.ai_controller.policy, "save"):
+                                self.ai_controller.policy.save(persist_path)
+                        if self.record:
+                            self.observation.close(
+                                {
+                                    "outcome": self.result.outcome.value,
+                                    "duration": self.result.duration,
+                                }
+                            )
                         break
                 self.fx.update(self.fight.clock.now)
 
             self._render()
-            self.render_clock.tick(60)
 
         pygame.quit()
         return self.result
@@ -244,21 +379,35 @@ class App:
         view = self.arena_view
         saved = view.offset
         view.offset = (saved[0] + shake[0], saved[1] + shake[1])
-        view.draw(world, snap, self.fx,
-                  boss_stats=self.fight.boss.stats,
-                  player_stats=self.fight.player.stats)
+        view.draw(
+            world,
+            snap,
+            self.fx,
+            boss_stats=self.fight.boss.stats,
+            player_stats=self.fight.player.stats,
+        )
         view.offset = saved
 
         scaled = pygame.transform.smoothscale(world, (METRICS.logical_w, METRICS.logical_h))
         self.logical.blit(scaled, (0, 0))
 
         # HUD draws in logical space, unshaken — the interface must never wobble
-        self.hud.draw(self.logical, snap, {"style": self._style(), "confidence": 0.0})
+        decision = self.ai_controller.last_decision if self.ai_controller else None
+        ai_state = {
+            "style": self._style(),
+            "confidence": self.observation.confidence,
+            "policy": self.fight.policy,
+            "reason": decision.reason if decision else "observing",
+            "features": self.observation.last_features.values,
+            "guard": self.ai_controller.guard.stats() if self.ai_controller else {},
+            "switch_t": self.ai_controller.last_switch_t if self.ai_controller else None,
+            "switch_reason": self.ai_controller.last_switch_toast if self.ai_controller else "",
+        }
+        self.hud.draw(self.logical, snap, ai_state)
         self._draw_callout(snap)
 
         if self.result is not None:
-            self.hud.draw_end(self.logical, self.result,
-                              "R restart   ·   Esc quit")
+            self.hud.draw_end(self.logical, self.result, "R restart   ·   Esc quit")
         elif self.paused:
             font = pygame.font.Font(None, 40)
             surf = font.render("PAUSED", True, PALETTE.text)
@@ -266,12 +415,11 @@ class App:
 
         if self.debug_policy:
             self.hud.watermark(
-                self.logical,
-                "modes cycle on a timer — the adaptation policy is not built yet")
+                self.logical, "modes cycle on a timer — the adaptation policy is not built yet"
+            )
 
         if self.screen.get_size() != (METRICS.logical_w, METRICS.logical_h):
-            scaled = pygame.transform.smoothscale(
-                self.logical, self.screen.get_size())
+            scaled = pygame.transform.smoothscale(self.logical, self.screen.get_size())
             self.screen.blit(scaled, (0, 0))
         else:
             self.screen.blit(self.logical, (0, 0))
@@ -289,27 +437,37 @@ class App:
         boss, player = snap.boss, snap.player
 
         # 1. standing in a slam ring that is about to fire
-        if boss.mode == BossMode.SLAM and boss.telegraph_active and boss.telegraph_fraction > 0.45:
-            if self._in_telegraph(snap):
-                self.hud.banner(self.logical, "GET OUT", PALETTE.danger)
-                return
+        if (
+            boss.mode == BossMode.SLAM
+            and boss.telegraph_active
+            and boss.telegraph_fraction > 0.45
+            and self._in_telegraph(snap)
+        ):
+            self.hud.banner(self.logical, "GET OUT", PALETTE.danger)
+            return
 
         # 2. shield is down: the punish window
         if boss.is_vulnerable:
-            self.hud.banner(self.logical, "HIT IT NOW", PALETTE.boss_vulnerable,
-                            "it takes double damage for a moment")
+            self.hud.banner(
+                self.logical,
+                "HIT IT NOW",
+                PALETTE.boss_vulnerable,
+                "it takes double damage for a moment",
+            )
             return
 
         # 3. swinging into a shield
         if boss.mode == BossMode.SHIELD and not boss.is_vulnerable:
             if self._in_melee(snap):
-                self.hud.banner(self.logical, "BLOCKED", PALETTE.boss_shielded,
-                                "wait for the drop")
+                self.hud.banner(self.logical, "BLOCKED", PALETTE.boss_shielded, "wait for the drop")
             return
 
         # 4. nothing else to say, and the player is in range and ready: prompt the attack
-        if (self._in_melee(snap) and player.attack_cd_remaining <= 0
-                and boss.mode in (BossMode.CHASE, BossMode.REPOSITION)):
+        if (
+            self._in_melee(snap)
+            and player.attack_cd_remaining <= 0
+            and boss.mode in (BossMode.CHASE, BossMode.REPOSITION)
+        ):
             self.hud.banner(self.logical, "SWING", PALETTE.player)
 
     def _in_melee(self, snap) -> bool:
@@ -325,6 +483,4 @@ class App:
         return dx * dx + dy * dy <= (r + self.fight.player.stats.radius) ** 2
 
     def _style(self):
-        """Placeholder until M3/M5: the game is honestly 'observing' right now."""
-        from countershift.core.types import PlayerStyle
-        return PlayerStyle.UNKNOWN
+        return self.observation.style

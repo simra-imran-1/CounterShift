@@ -117,7 +117,7 @@ before you fight it properly.
 python scripts/play_headless.py            :: the same fight in the terminal, no window
 python scripts/play_headless.py --idle     :: stand still and watch yourself die
 python -m countershift play                :: same as run_game.py
-pytest -q                                  :: 67 tests should pass
+python -m pytest -q                        :: run the regression suite
 ```
 
 If you prefer VS Code: **File → Open Folder →** your `CounterShift` folder, open a
@@ -158,6 +158,12 @@ git push -u origin main
 
 Both routes were verified on a clean clone rolled back to exactly what your machine has:
 version goes 0.1.0 → 0.2.0, the headless fight runs, and the 67 tests pass.
+
+### Current release note
+
+The current project version is 0.3.0. Use `python -m pytest -q` for the regression
+suite; the adaptive default and medium-difficulty evaluation commands are documented
+above.
 
 ### Why this keeps happening, and how to stop it
 

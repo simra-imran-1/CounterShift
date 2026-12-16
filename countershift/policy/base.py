@@ -50,19 +50,56 @@ from countershift.telemetry.features import FeatureVector
 class IntervalReport:
     """What happened during the last decision interval — the reward's raw material."""
 
-    damage_dealt: float = 0.0     # boss -> player
-    damage_taken: float = 0.0     # player -> boss
+    damage_dealt: float = 0.0  # boss -> player
+    damage_taken: float = 0.0  # player -> boss
     player_style_guess: PlayerStyle = PlayerStyle.UNKNOWN
     chosen_mode: BossMode = BossMode.REPOSITION
     switches: int = 0
     duration: float = 1.0
+    fight_won: bool = False
+    boss_phase: int = 1
+    next_style: PlayerStyle = PlayerStyle.UNKNOWN
+    next_phase: int = 1
+    terminal: bool = False
+    style_changed: bool = False
+    accepted_action: BossMode | None = None
+    available_actions: tuple[BossMode, ...] = ()
 
     def reward(self, weights: dict[str, float] | None = None) -> float:
         """Compute r per the definition above.
 
-        TODO(build): apply weights, clamp to a sane range, return float.
+        ``damage_dealt`` is damage inflicted by the boss. ``damage_taken`` is
+        damage inflicted on the boss, matching the names in ``FightResult``.
         """
-        raise NotImplementedError("IntervalReport.reward")
+        weights = weights or {}
+        hit = float(weights.get("hit", 1.0))
+        taken = float(weights.get("taken", 1.0))
+        style_miss_weight = float(weights.get("style_miss", 0.5))
+        switch_weight = float(weights.get("switch", 0.2))
+        win_weight = float(weights.get("win", 10.0))
+        timeout_weight = float(weights.get("timeout", -5.0))
+        no_progress_weight = float(weights.get("no_progress", -0.25))
+        damage_mode = self.chosen_mode in {
+            BossMode.CHASE,
+            BossMode.RANGED,
+            BossMode.SHIELD,
+            BossMode.SLAM,
+        }
+        style_miss = damage_mode and self.damage_dealt <= 0.0 and self.damage_taken > 0.0
+        switch_penalty = self.switches if not self.style_changed else 0
+        reward = (
+            hit * self.damage_dealt
+            - taken * self.damage_taken
+            - style_miss_weight * float(style_miss)
+            - switch_weight * switch_penalty
+            + (win_weight if self.fight_won else 0.0)
+        )
+        if self.terminal and not self.fight_won:
+            reward += timeout_weight
+        if not self.terminal and self.damage_dealt <= 0.0 and self.damage_taken <= 1e-9:
+            reward += no_progress_weight
+        clip = float(weights.get("clip", 20.0))
+        return max(-abs(clip), min(abs(clip), float(reward)))
 
 
 @dataclass
@@ -72,9 +109,48 @@ class PolicyConfig:
     decision_interval: float = 1.0
     explore_cap_per_fight: float = 0.25
     min_style_hold: float = 0.8
-    weights: dict[str, float] = field(default_factory=lambda: {
-        "hit": 1.0, "taken": 1.0, "style_miss": 0.5, "switch": 0.2, "win": 10.0,
-    })
+    enrage_hp_frac: float = 0.30
+    clip: float = 20.0
+    weights: dict[str, float] = field(
+        default_factory=lambda: {
+            "hit": 1.0,
+            "taken": 1.0,
+            "style_miss": 0.5,
+            "switch": 0.2,
+            "win": 10.0,
+        }
+    )
+    counter_table: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_config(cls, cfg) -> PolicyConfig:
+        """Build policy settings from a full or policy-section Config."""
+        get = cfg.get
+        return cls(
+            decision_interval=float(get("policy.decision_interval", get("decision_interval", 1.0))),
+            explore_cap_per_fight=float(
+                get("policy.explore_cap_per_fight", get("explore_cap_per_fight", 0.25))
+            ),
+            min_style_hold=float(get("policy.min_style_hold", get("min_style_hold", 0.8))),
+            enrage_hp_frac=float(get("boss.general.enrage_hp_frac", get("enrage_hp_frac", 0.30))),
+            clip=float(
+                get("policy.reward.clip", get("reward.clip", [-20.0, 20.0]))[1]
+                if isinstance(get("policy.reward.clip", get("reward.clip", 20.0)), list)
+                else get("policy.reward.clip", get("reward.clip", 20.0))
+            ),
+            weights={
+                "hit": float(get("policy.reward.hit", get("reward.hit", 1.0))),
+                "taken": float(get("policy.reward.taken", get("reward.taken", 1.0))),
+                "style_miss": float(get("policy.reward.style_miss", get("reward.style_miss", 0.5))),
+                "switch": float(get("policy.reward.switch", get("reward.switch", 0.2))),
+                "win": float(get("policy.reward.win", get("reward.win", 10.0))),
+                "timeout": float(get("policy.reward.timeout", get("reward.timeout", -5.0))),
+                "no_progress": float(
+                    get("policy.reward.no_progress", get("reward.no_progress", -0.25))
+                ),
+            },
+            counter_table=dict(get("policy.rule.counter_table", {}) or {}),
+        )
 
 
 class Policy(Protocol):
@@ -86,8 +162,14 @@ class Policy(Protocol):
         """Called at fight start. Cross-fight memory (persisted tables) survives here."""
         ...
 
-    def decide(self, world: WorldSnapshot, features: FeatureVector,
-               style: PlayerStyle, now: float) -> Decision | None:
+    def decide(
+        self,
+        world: WorldSnapshot,
+        features: FeatureVector,
+        style: PlayerStyle,
+        now: float,
+        available: list[BossMode] | None = None,
+    ) -> Decision | None:
         """Return a Decision when the interval has elapsed, else None.
 
         Returning None means "keep the current mode" — the cheap, common path.

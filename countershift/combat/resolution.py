@@ -28,8 +28,14 @@ class HitResolver:
         return math.hypot(b[0] - a[0], b[1] - a[1]) <= ar + br
 
     @staticmethod
-    def melee_arc(origin: Vec2, facing: Vec2, reach: float, arc_deg: float,
-                  target_pos: Vec2, target_radius: float = 0.0) -> bool:
+    def melee_arc(
+        origin: Vec2,
+        facing: Vec2,
+        reach: float,
+        arc_deg: float,
+        target_pos: Vec2,
+        target_radius: float = 0.0,
+    ) -> bool:
         """True when the target is inside reach AND inside the arc half-angle.
 
         The radius is added to the reach so a big boss is hittable at its edge — the
@@ -46,14 +52,18 @@ class HitResolver:
         return angle_between(facing, delta) <= half
 
     @staticmethod
-    def within_radius(center: Vec2, radius: float, target_pos: Vec2,
-                      target_radius: float = 0.0) -> bool:
-        return math.hypot(target_pos[0] - center[0], target_pos[1] - center[1]) <= \
-            radius + target_radius
+    def within_radius(
+        center: Vec2, radius: float, target_pos: Vec2, target_radius: float = 0.0
+    ) -> bool:
+        return (
+            math.hypot(target_pos[0] - center[0], target_pos[1] - center[1])
+            <= radius + target_radius
+        )
 
 
-def separate(player_pos: Vec2, player_radius: float,
-             boss_pos: Vec2, boss_radius: float, arena) -> Vec2:  # noqa: ANN001
+def separate(
+    player_pos: Vec2, player_radius: float, boss_pos: Vec2, boss_radius: float, arena
+) -> Vec2:
     """Push the (lighter) player out of the boss body. Returns the player's new position.
 
     Without this the player can stand inside the boss, which looks broken, makes the
@@ -65,8 +75,7 @@ def separate(player_pos: Vec2, player_radius: float,
     overlap = (player_radius + boss_radius) - dist
     if overlap <= 0.0:
         return player_pos
-    if dist <= 1e-9:                       # dead centre: pick a deterministic direction
+    if dist <= 1e-9:  # dead centre: pick a deterministic direction
         dx, dy, dist = 0.0, 1.0, 1.0
-    pushed = (player_pos[0] + (dx / dist) * overlap,
-              player_pos[1] + (dy / dist) * overlap)
+    pushed = (player_pos[0] + (dx / dist) * overlap, player_pos[1] + (dy / dist) * overlap)
     return arena.clamp_point(pushed, player_radius)

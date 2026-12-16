@@ -8,9 +8,11 @@ dist/
 .venv/
 venv/
 env/
+.venv-test/
 
 # --- tooling ---
 .pytest_cache/
+.pytest-tmp/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -46,7 +48,3 @@ Thumbs.db
 
 # push helper written for the team, not part of the project
 PUSH_INSTRUCTIONS.md
-
-#plan
-shehryarimplementationplan.md
-hamzaimplementationplan.md

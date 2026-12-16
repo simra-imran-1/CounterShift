@@ -12,7 +12,7 @@ THE COUNTER TABLE (v1 — tune in the balance pass)
     ├───────────────┼──────────────────┼─────────────────────────────────────────┤
     │ AGGRESSIVE    │ SHIELD           │ rushing into a shield gets you riposted │
     │ DEFENSIVE     │ RANGED           │ refuse to let them camp at range        │
-    │ HIT_AND_RUN   │ SLAM             │ punishes retreat paths + burst windows  │
+    │ HIT_AND_RUN   │ CHASE            │ measured best static response            │
     │ UNKNOWN       │ CHASE            │ safe default, keeps pressure on         │
     └───────────────┴──────────────────┴─────────────────────────────────────────┘
 
@@ -24,7 +24,8 @@ THE COUNTER TABLE (v1 — tune in the balance pass)
     becomes desperate) — this is a flavour decision that also makes the last third of
     the fight feel distinct.
 
-STATUS: STUB — table agreed, bodies pending.
+The policy is intentionally deterministic: all variability comes from the observed style
+and the configured availability/cooldowns.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from countershift.telemetry.features import FeatureVector
 COUNTER_TABLE: dict[PlayerStyle, BossMode] = {
     PlayerStyle.AGGRESSIVE: BossMode.SHIELD,
     PlayerStyle.DEFENSIVE: BossMode.RANGED,
-    PlayerStyle.HIT_AND_RUN: BossMode.SLAM,
+    PlayerStyle.HIT_AND_RUN: BossMode.CHASE,
     PlayerStyle.UNKNOWN: BossMode.CHASE,
 }
 
@@ -44,7 +45,7 @@ COUNTER_TABLE: dict[PlayerStyle, BossMode] = {
 FALLBACKS: dict[PlayerStyle, tuple[BossMode, ...]] = {
     PlayerStyle.AGGRESSIVE: (BossMode.SHIELD, BossMode.CHASE, BossMode.SLAM, BossMode.RANGED),
     PlayerStyle.DEFENSIVE: (BossMode.RANGED, BossMode.SLAM, BossMode.CHASE, BossMode.SHIELD),
-    PlayerStyle.HIT_AND_RUN: (BossMode.SLAM, BossMode.SHIELD, BossMode.RANGED, BossMode.CHASE),
+    PlayerStyle.HIT_AND_RUN: (BossMode.CHASE, BossMode.SLAM, BossMode.RANGED, BossMode.SHIELD),
     PlayerStyle.UNKNOWN: (BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM),
 }
 
@@ -64,16 +65,77 @@ class RulePolicy:
 
     def __init__(self, cfg: PolicyConfig | None = None) -> None:
         self.cfg = cfg or PolicyConfig()
+        self._last_decision_t = float("-inf")
+        self._reports: list[IntervalReport] = []
+        self._decisions = 0
+        self._unknown_since: float | None = None
+        self._probe_index = 0
 
     def reset(self, fight_seed: int) -> None:
-        raise NotImplementedError
+        self._last_decision_t = float("-inf")
+        self._reports.clear()
+        self._decisions = 0
+        self._unknown_since = None
+        self._probe_index = 0
 
-    def decide(self, world: WorldSnapshot, features: FeatureVector,
-               style: PlayerStyle, now: float) -> Decision | None:
-        raise NotImplementedError("RulePolicy.decide")
+    def decide(
+        self,
+        world: WorldSnapshot,
+        features: FeatureVector,
+        style: PlayerStyle,
+        now: float,
+        available: list[BossMode] | None = None,
+    ) -> Decision | None:
+        if now - self._last_decision_t < self.cfg.decision_interval:
+            return None
+        self._last_decision_t = now
+        available = list(BossMode) if available is None else list(available)
+        configured = self.cfg.counter_table.get(style.value) if self.cfg.counter_table else None
+        target = BossMode(configured) if configured else COUNTER_TABLE.get(style, BossMode.CHASE)
+        reason = "primary"
+        if style == PlayerStyle.UNKNOWN:
+            if self._unknown_since is None:
+                self._unknown_since = now
+            if now - self._unknown_since > 8.0:
+                probes = (BossMode.CHASE, BossMode.SLAM, BossMode.RANGED)
+                target = probes[self._probe_index % len(probes)]
+                self._probe_index += 1
+                reason = "probe: unknown-style rotation"
+        else:
+            self._unknown_since = None
+        hp_frac = world.boss.hp / max(world.boss.max_hp, 1e-9)
+        if hp_frac <= self.cfg.enrage_hp_frac and style != PlayerStyle.UNKNOWN:
+            enrage_choices = (BossMode.RANGED, BossMode.SLAM)
+            target = next((m for m in enrage_choices if m in available), target)
+            reason = "enrage"
+        # Do not treat the active mode as unavailable.  If the policy's target is already
+        # active, let the mode FSM continue instead of switching to an unrelated fallback.
+        if target == world.boss.mode:
+            return None
+        if target not in available:
+            original = target
+            target = next(
+                (m for m in FALLBACKS.get(style, FALLBACKS[PlayerStyle.UNKNOWN]) if m in available),
+                BossMode.CHASE,
+            )
+            reason = f"fallback: {original.value} unavailable"
+        self._decisions += 1
+        return Decision(
+            target,
+            1.0,
+            f"rule: {style.value.upper()} -> {target.value.upper()} ({reason})",
+            style,
+            self.name,
+        )
 
     def observe(self, report: IntervalReport) -> None:
-        raise NotImplementedError
+        self._reports.append(report)
+        if len(self._reports) > 256:
+            del self._reports[:-256]
 
     def snapshot_state(self) -> dict:
-        raise NotImplementedError
+        return {
+            "table": {k.value: v.value for k, v in COUNTER_TABLE.items()},
+            "decisions": self._decisions,
+            "reports": len(self._reports),
+        }

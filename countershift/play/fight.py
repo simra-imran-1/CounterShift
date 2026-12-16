@@ -31,9 +31,8 @@ THE TICK PIPELINE (order is normative — do not reorder without a test)
 from __future__ import annotations
 
 import math
-
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from countershift.combat.boss_modes import BossModeRegistry, ModeContext, default_registry
 from countershift.combat.resolution import HitResolver, separate
@@ -69,13 +68,15 @@ class FightResult:
     outcome: Outcome = Outcome.DRAW
     duration: float = 0.0
     # Named from the BOSS's point of view, because this is the boss's record of the fight.
-    damage_dealt: float = 0.0      # boss -> player   (damage the player SUFFERED)
-    damage_taken: float = 0.0      # player -> boss   (damage the player INFLICTED)
+    damage_dealt: float = 0.0  # boss -> player   (damage the player SUFFERED)
+    damage_taken: float = 0.0  # player -> boss   (damage the player INFLICTED)
     style_counts: dict[str, int] = field(default_factory=dict)
     mode_counts: dict[str, float] = field(default_factory=dict)
     switches: int = 0
     hits_taken: int = 0
     hits_dealt: int = 0
+    player_max_hp: float = 0.0
+    boss_max_hp: float = 0.0
 
 
 class Fight:
@@ -93,6 +94,7 @@ class Fight:
         seed: int = 0,
         fight_id: str = "",
         max_seconds: float = DEFAULT_MAX_SECONDS,
+        replay_recorder=None,
     ) -> None:
         self.cfg = cfg
         fps = float(cfg.get("display.target_fps", 60)) or 60.0
@@ -104,12 +106,16 @@ class Fight:
         self.seed = seed
         self.fight_id = fight_id
         self.max_seconds = max_seconds
+        self.replay_recorder = replay_recorder
 
         self.rng = Rng(seed, "fight")
         self._mode_rng = self.rng.fork("modes")
         self.arena = Arena.from_config(cfg.section("arena"))
-        self.player = Player(self._spawn_point("player", 0.5, 0.80), self.arena,
-                             PlayerStats.from_config(cfg.section("player")))
+        self.player = Player(
+            self._spawn_point("player", 0.5, 0.80),
+            self.arena,
+            PlayerStats.from_config(cfg.section("player")),
+        )
         boss_stats = BossStats.from_config(cfg.section("boss"))
         boss_stats.telegraph_min = float(cfg.get("feel.telegraph_min_duration", 0.30))
         self.boss = Boss(self._spawn_point("boss", 0.5, 0.30), self.arena, boss_stats)
@@ -133,7 +139,13 @@ class Fight:
         self.hits_taken = 0
         self.hits_dealt = 0
         self._mode_time: dict[str, float] = {}
+        self.style_counts: dict[str, int] = {}
         self._emit(Event(EventKind.FIGHT_START, 0.0, {"boss": self.boss.stats.name}))
+
+    def attach_ai(self, controller) -> None:
+        """Attach the adaptation controller without changing the simulation loop."""
+        self.on_ai_tick = controller.on_ai_tick
+        self.policy = controller.policy.name
 
     # --- setup --------------------------------------------------------------
     def _spawn_point(self, which: str, fx: float, fy: float) -> Vec2:
@@ -142,8 +154,9 @@ class Fight:
         jx = self.rng.uniform(-jitter, jitter) if jitter else 0.0
         jy = self.rng.uniform(-jitter, jitter) if jitter else 0.0
         return self.arena.clamp_point(
-            (float(spawn[0]) * self.arena.width + jx,
-             float(spawn[1]) * self.arena.height + jy), 40.0)
+            (float(spawn[0]) * self.arena.width + jx, float(spawn[1]) * self.arena.height + jy),
+            40.0,
+        )
 
     def _emit(self, event: Event) -> None:
         if self.bus is not None:
@@ -167,16 +180,26 @@ class Fight:
         if intent is None and self.player_controller is not None:
             intent = self.player_controller.poll(dt, self._last_snapshot())
         intent = intent or Intent()
+        if self.replay_recorder is not None:
+            self.replay_recorder.record(now, intent, self.boss.mode.value)
 
         # 3. player
+        was_dodging = self.player.is_dodging
         self.player.update(intent, dt)
+        if not was_dodging and self.player.is_dodging:
+            self._emit(Event(EventKind.PLAYER_DODGE, now, {}))
 
         # 4. boss mode
         self._tick_boss(dt)
 
         # 4b. bodies cannot overlap (the player is pushed out of the boss)
-        self.player.pos = separate(self.player.pos, self.player.stats.radius,
-                                   self.boss.pos, self.boss.stats.radius, self.arena)
+        self.player.pos = separate(
+            self.player.pos,
+            self.player.stats.radius,
+            self.boss.pos,
+            self.boss.stats.radius,
+            self.arena,
+        )
 
         # 5. projectiles
         self.projectiles.update(dt, self.arena)
@@ -196,8 +219,7 @@ class Fight:
         if self.on_step is not None:
             self.on_step(snap, dt)
 
-        self._mode_time[self.boss.mode.value] = \
-            self._mode_time.get(self.boss.mode.value, 0.0) + dt
+        self._mode_time[self.boss.mode.value] = self._mode_time.get(self.boss.mode.value, 0.0) + dt
 
         if now >= self.max_seconds and self._outcome is None:
             self._finish(Outcome.DRAW, now)
@@ -216,7 +238,7 @@ class Fight:
         )
         self._mode_ctx = ctx
         if self._entered_mode != self.boss.mode:
-            self._mode_state.clear()                 # fresh state per mode
+            self._mode_state.clear()  # fresh state per mode
             self.registry.get(self.boss.mode).on_enter(ctx)
             self._entered_mode = self.boss.mode
         mode_impl = self.registry.get(self.boss.mode)
@@ -227,10 +249,13 @@ class Fight:
                 previous = self.boss.mode
                 mode_impl.on_exit(ctx)
                 self.boss.set_mode(wanted)
-                self._entered_mode = None      # entered on the next tick
+                self.boss.next_windup_required = True
+                self._entered_mode = None  # entered on the next tick
                 self._emit(ev_mode_switch(self.clock.now, previous, wanted, "mode self-exit"))
 
-    def request_mode(self, mode: BossMode, reason: str = "") -> bool:
+    def request_mode(
+        self, mode: BossMode, reason: str = "", *, windup_required: bool = True
+    ) -> bool:
         """Ask the boss to change mode from outside the FSM.
 
         This is the AI's single chokepoint (see docs/03): the policy, the debug cycle and
@@ -247,11 +272,16 @@ class Fight:
         if ctx is not None:
             self.registry.get(previous).on_exit(ctx)
         self.boss.set_mode(mode)
+        self.boss.next_windup_required = windup_required
         enter_ctx = self._mode_ctx or ModeContext(
-            boss=self.boss, world=self._last_snapshot(),
-            attack_melee=self._boss_melee, spawn_volley=self._boss_volley,
-            slam_impact=self._boss_slam, rng=self._mode_rng,
-            state=self._mode_state)
+            boss=self.boss,
+            world=self._last_snapshot(),
+            attack_melee=self._boss_melee,
+            spawn_volley=self._boss_volley,
+            slam_impact=self._boss_slam,
+            rng=self._mode_rng,
+            state=self._mode_state,
+        )
         self._mode_state.clear()
         self.registry.get(mode).on_enter(enter_ctx)
         self._entered_mode = mode
@@ -261,43 +291,93 @@ class Fight:
     # --- boss actions (called by the modes) --------------------------------
     def _boss_melee(self, facing: Vec2, reach: float, arc_deg: float, damage: float) -> None:
         p = self.player
+        self._emit(
+            Event(
+                EventKind.BOSS_ATTACK,
+                self.clock.now,
+                {"mode": self.boss.mode.value, "attack": "melee"},
+            )
+        )
         if HitResolver.melee_arc(self.boss.pos, facing, reach, arc_deg, p.pos, p.stats.radius):
             taken = p.apply_damage(damage, source=f"boss:{self.boss.mode.value}")
             if taken > 0:
                 self.damage_dealt += taken
                 self.hits_taken += 1
-                self._emit(Event(EventKind.PLAYER_DAMAGED, self.clock.now,
-                                 {"amount": taken, "source": self.boss.mode.value}))
+                self._emit(
+                    Event(
+                        EventKind.PLAYER_DAMAGED,
+                        self.clock.now,
+                        {"amount": taken, "source": self.boss.mode.value},
+                    )
+                )
+                self._emit(
+                    Event(
+                        EventKind.BOSS_ATTACK_HIT,
+                        self.clock.now,
+                        {"amount": taken, "mode": self.boss.mode.value},
+                    )
+                )
 
     def _boss_volley(self, count: int, spread_deg: float) -> None:
         bs = self.boss.stats
-        base = normalize((self.player.pos[0] - self.boss.pos[0],
-                          self.player.pos[1] - self.boss.pos[1]))
+        base = normalize(
+            (self.player.pos[0] - self.boss.pos[0], self.player.pos[1] - self.boss.pos[1])
+        )
         step = deg_to_rad(spread_deg)
         start = -step * (count - 1) / 2.0
         for i in range(count):
             direction = rotate(base, start + step * i)
-            self.projectiles.spawn(
+            projectile = self.projectiles.spawn(
                 pos=self.boss.pos,
                 vel=(direction[0] * bs.projectile_speed, direction[1] * bs.projectile_speed),
                 radius=bs.projectile_radius,
                 damage=bs.projectile_damage,
                 friendly=False,
             )
+            if projectile is not None:
+                self._emit(
+                    Event(
+                        EventKind.PROJECTILE_SPAWN,
+                        self.clock.now,
+                        {"mode": self.boss.mode.value, "index": i},
+                    )
+                )
 
     def _boss_slam(self, radius: float, damage: float, knockback: float) -> None:
         p = self.player
+        self._emit(
+            Event(
+                EventKind.BOSS_ATTACK,
+                self.clock.now,
+                {"mode": BossMode.SLAM.value, "attack": "slam"},
+            )
+        )
         if HitResolver.within_radius(self.boss.pos, radius, p.pos, p.stats.radius):
             taken = p.apply_damage(damage, source="boss:slam")
             if taken > 0:
                 self.damage_dealt += taken
                 self.hits_taken += 1
-                direction = normalize((p.pos[0] - self.boss.pos[0],
-                                       p.pos[1] - self.boss.pos[1]))
-                p.teleport((p.pos[0] + direction[0] * knockback * 0.1,
-                            p.pos[1] + direction[1] * knockback * 0.1))
-                self._emit(Event(EventKind.PLAYER_DAMAGED, self.clock.now,
-                                 {"amount": taken, "source": "slam"}))
+                direction = normalize((p.pos[0] - self.boss.pos[0], p.pos[1] - self.boss.pos[1]))
+                p.teleport(
+                    (
+                        p.pos[0] + direction[0] * knockback * 0.1,
+                        p.pos[1] + direction[1] * knockback * 0.1,
+                    )
+                )
+                self._emit(
+                    Event(
+                        EventKind.PLAYER_DAMAGED,
+                        self.clock.now,
+                        {"amount": taken, "source": "slam"},
+                    )
+                )
+                self._emit(
+                    Event(
+                        EventKind.BOSS_ATTACK_HIT,
+                        self.clock.now,
+                        {"amount": taken, "mode": BossMode.SLAM.value},
+                    )
+                )
 
     # --- player actions -----------------------------------------------------
     def _on_player_swing(self, facing: Vec2) -> None:
@@ -320,16 +400,34 @@ class Fight:
             if cos_angle >= math.cos(deg_to_rad(p.stats.auto_face_deg)):
                 facing = normalize(to_boss)
 
-        if not HitResolver.melee_arc(p.pos, facing, p.stats.attack_range,
-                                    p.stats.attack_arc_deg, b.pos, b.stats.radius):
+        if not HitResolver.melee_arc(
+            p.pos, facing, p.stats.attack_range, p.stats.attack_arc_deg, b.pos, b.stats.radius
+        ):
             return
+        was_shielded = b.is_shielded
         taken = b.apply_damage(p.stats.attack_damage, source="player")
-        if b.is_shielded:
+        if was_shielded:
             self._emit(Event(EventKind.SHIELD_BLOCK, self.clock.now, {"amount": taken}))
+            blocked = max(0.0, p.stats.attack_damage - taken)
+            reflected = blocked * b.stats.shield_reflect_mult
+            if reflected > 0.0:
+                reflected_taken = p.apply_damage(reflected, source="boss:shield_reflect")
+                if reflected_taken > 0:
+                    self.damage_dealt += reflected_taken
+                    self._emit(
+                        Event(
+                            EventKind.PLAYER_DAMAGED,
+                            self.clock.now,
+                            {"amount": reflected_taken, "source": "shield_reflect"},
+                        )
+                    )
         if taken > 0:
             self.damage_taken += taken
             self.hits_dealt += 1
             self._emit(Event(EventKind.PLAYER_ATTACK_HIT, self.clock.now, {"amount": taken}))
+            self._emit(
+                Event(EventKind.BOSS_DAMAGED, self.clock.now, {"amount": taken, "source": "player"})
+            )
 
     def _resolve_projectiles(self) -> None:
         for proj in self.projectiles.hits(self.player.pos, self.player.stats.radius):
@@ -339,16 +437,17 @@ class Fight:
             if taken > 0:
                 self.damage_dealt += taken
                 self.hits_taken += 1
-                self._emit(Event(EventKind.PROJECTILE_HIT, self.clock.now,
-                                 {"amount": taken}))
+                self._emit(Event(EventKind.PROJECTILE_HIT, self.clock.now, {"amount": taken}))
 
     # --- outcome ------------------------------------------------------------
     def _check_outcome(self, now: float) -> None:
         if self._outcome is not None:
             return
         if not self.boss.is_alive:
+            self._emit(Event(EventKind.BOSS_DEATH, now, {}))
             self._finish(Outcome.PLAYER_WIN, now)
         elif not self.player.is_alive:
+            self._emit(Event(EventKind.PLAYER_DEATH, now, {}))
             self._finish(Outcome.BOSS_WIN, now)
 
     def _finish(self, outcome: Outcome, now: float) -> None:
@@ -391,12 +490,15 @@ class Fight:
             policy=self.policy,
             outcome=self._outcome or Outcome.DRAW,
             duration=round(self.clock.now, 3),
-            damage_dealt=round(self.damage_dealt, 2),   # boss dealt to the player
-            damage_taken=round(self.damage_taken, 2),   # boss took from the player
+            damage_dealt=round(self.damage_dealt, 2),  # boss dealt to the player
+            damage_taken=round(self.damage_taken, 2),  # boss took from the player
             mode_counts={k: round(v, 2) for k, v in self._mode_time.items()},
+            style_counts=dict(self.style_counts),
             switches=self.boss.switch_count,
             hits_taken=self.hits_taken,
             hits_dealt=self.hits_dealt,
+            player_max_hp=self.player.stats.max_hp,
+            boss_max_hp=self.boss.stats.max_hp,
         )
 
     def run(self, max_seconds: float | None = None) -> FightResult:

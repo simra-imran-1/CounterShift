@@ -18,8 +18,8 @@
 
 meta:
   name: "CounterShift"
-  version: "0.2.0"
-  feature_schema: "1.1.0"       # bumping this invalidates trained artifacts
+  version: "0.3.0"
+  feature_schema: "1.2.0"       # bumping this invalidates trained artifacts
   arena_seed_stream: "arena"
 
 # ----------------------------------------------------------------------------- 
@@ -34,6 +34,7 @@ display:
   show_fps: false
   show_debug_hud: false          # F1 toggles at runtime
   screen_shake: true             # accessibility + projector safety
+  fx_enabled: true
   damage_numbers: true
   hitstop: true
 
@@ -145,16 +146,17 @@ boss:
     hold: 1.30
     drop_vulnerable: 0.55
     counter_window: 0.45
-    counter_damage: 22
+    counter_damage: 30
+    reflect_damage_mult: 0.35   # blocked rush damage reflected to the attacker
     break_threshold: 45         # blocked damage that breaks the shield early
 
   slam:
     windup: 0.95                # longest tell in the game, so it can stay punishing
     active: 0.18
     recovery: 0.60
-    radius: 165
+    radius: 185
     damage: 30                  # biggest tell, biggest hit — worth dodging
-    cooldown: 4.0
+    cooldown: 3.0
     knockback: 260
 
   general:
@@ -175,6 +177,7 @@ telemetry:
   telegraph_reaction_window: 0.35
   hit_and_run_retreat_window: 0.80
   min_samples_ready: 20
+  retreat_min_speed: 60
   log:
     events: true
     samples: true
@@ -185,10 +188,29 @@ telemetry:
 # Player-style classifier
 # -----------------------------------------------------------------------------
 modeling:
-  classifier: "rule"            # rule | kmeans | gnb | rf
+  classifier: "auto"            # auto | rule | kmeans | gnb | rf
+  allow_unfitted: false
+  classify_interval: 0.5
+  unknown_floor: 0.45
+  warmup_exclude_seconds: 4.0
+  rule:
+    aggressive_attack_rate: 1.5
+    aggressive_distance: 150
+    hit_and_run: 0.35
+    defensive_distance: 250
+    defensive_attack_rate: 0.8
+    aggressive_approach: 0.35
+    defensive_retreat: 0.35
+    retreat_after_attack: 0.45
+    human_aggressive_attack_rate: 1.5
+    human_aggressive_approach: 0.30
+    human_aggressive_engage: 0.45
+    human_aggressive_distance: 190
+    human_hit_and_run_min_attack_rate: 0.25
   smoothing:
     k: 3                        # must win k of ...
     n: 5                        # ... the last n windows
+    defensive_k: 3              # require sustained range-holding evidence
     confidence_floor: 0.55
     min_hold_seconds: 0.80      # policy ignores younger styles
   kmeans:
@@ -215,6 +237,10 @@ policy:
   decision_interval: 1.0        # proposal says 1-2 s; 1.0 for adaptive policies
   explore_cap_per_fight: 0.25
   min_style_hold: 0.80
+  rule:
+    # Measured at medium difficulty: CHASE is the strongest response to the
+    # hit-and-run/kiter archetype; SLAM remains a ranked fallback.
+    counter_table: {aggressive: shield, defensive: ranged, hit_and_run: chase, unknown: chase}
 
   reward:
     hit: 1.0                    # per hp dealt to the player
@@ -222,6 +248,8 @@ policy:
     style_miss: 0.5             # chosen mode failed to pressure the detected style
     switch: 0.2                 # cost of changing mode
     win: 10.0
+    timeout: -5.0
+    no_progress: -0.25
     clip: [-20.0, 20.0]
 
   bandit:
@@ -246,11 +274,18 @@ policy:
     max_same_mode_streak: 3
     forbid_switch_during_telegraph: true
     damage_mode_windup_required: true
+    max_switches_per_10s: 4
+    max_mode_time_frac:
+      shield: 0.35
 
 # -----------------------------------------------------------------------------
 # Bots — the test subjects. Ground truth for the corpus.
 # -----------------------------------------------------------------------------
 bots:
+  tiers:
+    novice: {reaction_delay: 1.35, aim_noise: 1.35, dodge_discipline: 0.75}
+    regular: {reaction_delay: 1.0, aim_noise: 1.0, dodge_discipline: 1.0}
+    expert: {reaction_delay: 0.7, aim_noise: 0.7, dodge_discipline: 1.2}
   reaction_delay: 0.22          # s; humans are 0.15-0.30
   aim_noise: 0.08
   rusher:

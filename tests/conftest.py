@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from countershift.core.arena import Arena
 from countershift.core.config import Config
 from countershift.core.rng import Rng

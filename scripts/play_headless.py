@@ -19,10 +19,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from countershift.core.config import load_config  # noqa: E402
-from countershift.entities.intent import Intent  # noqa: E402
-from countershift.play.fight import Fight  # noqa: E402
-from countershift.utils.geometry import normalize  # noqa: E402
+from countershift.core.config import load_config
+from countershift.core.events import EventBus
+from countershift.entities.intent import Intent
+from countershift.play.ai_controller import AIController
+from countershift.play.fight import Fight
+from countershift.play.observation import Observation
+from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
+from countershift.utils.geometry import normalize
 
 BAR = "█"
 EMPTY = "░"
@@ -30,7 +34,7 @@ EMPTY = "░"
 
 def bar(value: float, maximum: float, width: int = 18) -> str:
     frac = 0.0 if maximum <= 0 else max(0.0, min(1.0, value / maximum))
-    filled = int(round(frac * width))
+    filled = round(frac * width)
     return BAR * filled + EMPTY * (width - filled)
 
 
@@ -56,17 +60,32 @@ def main() -> int:
     ap.add_argument("--config", default="base")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--idle", action="store_true", help="stand still and take it")
+    ap.add_argument("--policy", default="rule_based")
     ap.add_argument("--verbose", action="store_true", help="print every tick of a decision")
     ap.add_argument("--seconds", type=float, default=90.0)
+    ap.add_argument("--difficulty", choices=["easy", "medium", "hard"], default=None)
     args = ap.parse_args()
 
-    cfg = load_config(args.config)
-    fight = Fight(cfg, seed=args.seed, max_seconds=args.seconds)
+    cfg = load_config(args.config).with_difficulty(args.difficulty)
+    fight = Fight(cfg, seed=args.seed, bus=EventBus(), policy=args.policy, max_seconds=args.seconds)
+    observation = Observation(cfg, bus=fight.bus)
+    observation.attach(fight)
+    policy = PolicyFactory.build(args.policy, cfg, seed=args.seed)
+    controller = AIController(
+        fight,
+        policy,
+        PolicyGuard(GuardConfig.from_config(cfg)),
+        observation,
+        cfg,
+    )
+    fight.attach_ai(controller)
 
-    print(f"\n  {cfg.get('boss.name')}   seed={args.seed}   "
-          f"policy={'idle dummy' if args.idle else 'scripted player'}")
+    print(
+        f"\n  {cfg.get('boss.name')}   seed={args.seed}   "
+        f"policy={'idle dummy' if args.idle else 'scripted player'}"
+    )
     print("  " + "─" * 74)
-    print(f"  {'t':>5}  {'boss hp':<22}{'you':<22}{'mode':<11}{'dist':>6}")
+    print(f"  {'t':>5}  {'boss hp':<22}{'you':<22}{'mode':<11}{'style':<14}{'dist':>6}")
 
     last_second = -1
     while not fight.is_over and fight.clock.now < args.seconds:
@@ -75,19 +94,23 @@ def main() -> int:
         if int(t) != last_second:
             last_second = int(t)
             snap = fight.snapshot()
-            dist = ((snap.boss.pos[0] - snap.player.pos[0]) ** 2 +
-                    (snap.boss.pos[1] - snap.player.pos[1]) ** 2) ** 0.5
-            print(f"  {t:5.1f}  {bar(snap.boss.hp, snap.boss.max_hp):<22}"
-                  f"{bar(snap.player.hp, snap.player.max_hp):<22}"
-                  f"{snap.boss.mode.value:<11}{dist:6.0f}")
+            dist = (
+                (snap.boss.pos[0] - snap.player.pos[0]) ** 2
+                + (snap.boss.pos[1] - snap.player.pos[1]) ** 2
+            ) ** 0.5
+            print(
+                f"  {t:5.1f}  {bar(snap.boss.hp, snap.boss.max_hp):<22}"
+                f"{bar(snap.player.hp, snap.player.max_hp):<22}"
+                f"{snap.boss.mode.value:<11}{observation.style.value:<14}{dist:6.0f}"
+            )
 
     result = fight.result()
     print("  " + "─" * 74)
     print(f"  OUTCOME   {result.outcome.value}   after {result.duration:.1f}s")
-    print(f"  damage    you dealt {result.damage_taken:.0f}   boss dealt "
-          f"{result.damage_dealt:.0f}")
-    print(f"  modes     " + "  ".join(f"{k} {v:.0f}s" for k, v in
-                                      sorted(result.mode_counts.items())))
+    print(f"  damage    you dealt {result.damage_taken:.0f}   boss dealt {result.damage_dealt:.0f}")
+    print(
+        "  modes     " + "  ".join(f"{k} {v:.0f}s" for k, v in sorted(result.mode_counts.items()))
+    )
     print(f"  switches  {result.switches}\n")
     return 0
 

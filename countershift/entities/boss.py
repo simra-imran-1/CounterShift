@@ -66,6 +66,7 @@ class BossStats:
     shield_drop_vulnerable: float = 0.55
     counter_window: float = 0.45
     counter_damage: float = 22.0
+    shield_reflect_mult: float = 0.0
     shield_break_threshold: float = 45.0
 
     # slam
@@ -79,7 +80,7 @@ class BossStats:
 
     # general
     mode_min_dwell: float = 0.90
-    telegraph_min: float = 0.30      # set from feel.telegraph_min_duration
+    telegraph_min: float = 0.30  # set from feel.telegraph_min_duration
     reposition_time: float = 0.45
     enrage_hp_frac: float = 0.30
     enrage_speed_mult: float = 1.18
@@ -87,7 +88,7 @@ class BossStats:
     intro_time: float = 1.10
 
     @classmethod
-    def from_config(cls, boss_cfg) -> "BossStats":  # noqa: ANN001
+    def from_config(cls, boss_cfg) -> BossStats:
         g = boss_cfg
         chase = g.get("chase", {}) or {}
         ranged = g.get("ranged", {}) or {}
@@ -125,6 +126,7 @@ class BossStats:
             shield_drop_vulnerable=shield.get("drop_vulnerable", d.shield_drop_vulnerable),
             counter_window=shield.get("counter_window", d.counter_window),
             counter_damage=shield.get("counter_damage", d.counter_damage),
+            shield_reflect_mult=shield.get("reflect_damage_mult", d.shield_reflect_mult),
             shield_break_threshold=shield.get("break_threshold", d.shield_break_threshold),
             slam_windup=slam.get("windup", d.slam_windup),
             slam_active=slam.get("active", d.slam_active),
@@ -168,6 +170,7 @@ class Boss:
         self.pending_switch: BossMode | None = None
         self.switch_count: int = 0
         self.min_next_windup: float = 0.0
+        self.next_windup_required: bool = True
 
     # --- mode control -------------------------------------------------------
     def set_mode(self, mode: BossMode, reason: str = "") -> bool:
@@ -277,7 +280,7 @@ class Boss:
             return 0.0
         scaled = amount * self.shield_hp_mult
         if self.vulnerable_t > 0.0:
-            scaled *= 2.0                     # punish window: real, exploitable reward
+            scaled *= 2.0  # punish window: real, exploitable reward
         taken = min(scaled, self.hp)
         self.hp -= taken
         if self.mode == BossMode.SHIELD and self.shield_hp_mult < 1.0:
@@ -295,6 +298,7 @@ class Boss:
         self.slam_cd = self.vulnerable_t = self.shield_blocked = 0.0
         self.shield_hp_mult = 1.0
         self.switch_count = 0
+        self.next_windup_required = True
 
     # --- readouts -----------------------------------------------------------
     @property

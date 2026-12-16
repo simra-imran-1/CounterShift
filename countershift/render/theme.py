@@ -62,7 +62,7 @@ class Palette:
     panel: Color = (16, 19, 27)
     panel_edge: Color = (52, 60, 80)
     accent: Color = (120, 200, 255)
-    text_on_color: Color = (13, 15, 21)   # for labels on bright chips
+    text_on_color: Color = (13, 15, 21)  # for labels on bright chips
 
     # style chips
     style_aggressive: Color = (255, 122, 89)
@@ -99,12 +99,12 @@ class Metrics:
     hud_pad: int = 12
     hud_corner_radius: int = 6
     bar_height: int = 12
-    font_huge: int = 54        # hitstop banners: DODGE! / VULNERABLE
-    font_big: int = 30         # mode name
-    font_title: int = 24       # section titles
-    font_body: int = 18        # body / key hints
-    font_small: int = 14       # secondary numbers
-    font_tiny: int = 12        # fine print
+    font_huge: int = 54  # hitstop banners: DODGE! / VULNERABLE
+    font_big: int = 30  # mode name
+    font_title: int = 24  # section titles
+    font_body: int = 18  # body / key hints
+    font_small: int = 14  # secondary numbers
+    font_tiny: int = 12  # fine print
 
 
 METRICS = Metrics()

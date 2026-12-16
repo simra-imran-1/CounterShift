@@ -25,10 +25,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from countershift.core.config import load_config  # noqa: E402
-from countershift.entities.intent import Intent  # noqa: E402
-from countershift.play.fight import Fight  # noqa: E402
-from countershift.utils.geometry import distance, normalize  # noqa: E402
+from countershift.core.config import load_config
+from countershift.entities.intent import Intent
+from countershift.play.fight import Fight
+from countershift.utils.geometry import distance, normalize
 
 
 def competent_player(cfg, seed: int, dodge_skill: float = 0.7):
@@ -52,9 +52,9 @@ def competent_player(cfg, seed: int, dodge_skill: float = 0.7):
         blocked = boss.mode.value == "shield" and not boss.is_vulnerable
         move = (0.0, 0.0)
         if blocked and dist < 110:
-            move = (-to[0], -to[1])          # step out of counter range
+            move = (-to[0], -to[1])  # step out of counter range
         elif dist > 60:
-            move = to                        # close the gap
+            move = to  # close the gap
         reach = fight.player.stats.attack_range + fight.boss.stats.radius
         attack = dist <= reach and not blocked
 
@@ -67,8 +67,8 @@ def measure(cfg, seeds=range(1, 7)):
     results = [competent_player(cfg, s) for s in seeds]
     wins = sum(1 for r in results if r.outcome.value == "player_win")
     avg_dur = sum(r.duration for r in results) / len(results)
-    avg_boss_dmg = sum(r.damage_taken for r in results) / len(results)   # player->boss
-    avg_taken = sum(r.damage_dealt for r in results) / len(results)      # boss->player
+    avg_boss_dmg = sum(r.damage_taken for r in results) / len(results)  # player->boss
+    avg_taken = sum(r.damage_dealt for r in results) / len(results)  # boss->player
     dps = avg_boss_dmg / max(avg_dur, 0.01)
     return wins, avg_dur, dps, avg_taken / max(avg_dur, 0.01)
 
@@ -82,8 +82,10 @@ def main() -> int:
     presets = base.section("difficulty")["presets"]
 
     print("\nCalibrating. Stand-in player: perfect aim, attacks in range, dodges 70%.\n")
-    print(f"{'preset':8s} {'target':>7s} {'boss dps':>9s} {'boss->you dps':>14s} "
-          f"{'suggested boss HP':>18s} {'suggested your HP':>18s}")
+    print(
+        f"{'preset':8s} {'target':>7s} {'boss dps':>9s} {'boss->you dps':>14s} "
+        f"{'suggested boss HP':>18s} {'suggested your HP':>18s}"
+    )
     out: dict[str, dict[str, int]] = {}
     for name, pre in presets.items():
         # measure against a big boss so the sample is not cut short by a quick kill
@@ -95,16 +97,17 @@ def main() -> int:
         # don't: 1.6x the incoming damage over the target duration
         player_hp = int(round(taken_dps * target * 1.6 / 10) * 10)
         out[name] = {"boss_hp": boss_hp, "player_hp": player_hp}
-        print(f"{name:8s} {target:6.0f}s {boss_dps:8.1f} {taken_dps:13.1f} "
-              f"{boss_hp:17d} {player_hp:17d}")
+        print(
+            f"{name:8s} {target:6.0f}s {boss_dps:8.1f} {taken_dps:13.1f} "
+            f"{boss_hp:17d} {player_hp:17d}"
+        )
 
     # verify the suggestions actually land near the target
     print("\nverifying:\n")
     print(f"{'preset':8s} {'target':>7s} {'actual':>8s} {'wins':>7s}  {'note'}")
     ok = True
     for name, hp in out.items():
-        cfg = base.with_overrides({"boss.max_hp": hp["boss_hp"],
-                                   "player.max_hp": hp["player_hp"]})
+        cfg = base.with_overrides({"boss.max_hp": hp["boss_hp"], "player.max_hp": hp["player_hp"]})
         wins, dur, _, _ = measure(cfg)
         target = presets[name]["target_seconds"]
         delta = (dur - target) / target
@@ -119,11 +122,15 @@ def main() -> int:
         for name, hp in out.items():
             block = re.search(
                 rf"(\n    {name}:\n      target_seconds: \d+\n)"
-                rf"      boss_hp: \d+\n      player_hp: \d+\n", text)
+                rf"      boss_hp: \d+\n      player_hp: \d+\n",
+                text,
+            )
             if block:
-                text = text.replace(block.group(0),
-                                    f"{block.group(1)}      boss_hp: {hp['boss_hp']}\n"
-                                    f"      player_hp: {hp['player_hp']}\n")
+                text = text.replace(
+                    block.group(0),
+                    f"{block.group(1)}      boss_hp: {hp['boss_hp']}\n"
+                    f"      player_hp: {hp['player_hp']}\n",
+                )
         path.write_text(text, encoding="utf-8")
         print(f"\nwrote calibrated HP into {path}")
     print()

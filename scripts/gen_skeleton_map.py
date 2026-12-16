@@ -12,8 +12,17 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SKIP = {".git", "__pycache__", ".venv", "node_modules", ".pytest_cache", ".ruff_cache",
-        ".mypy_cache", "build", "dist"}
+SKIP = {
+    ".git",
+    "__pycache__",
+    ".venv",
+    "node_modules",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    "build",
+    "dist",
+}
 
 
 def scan_modules() -> list[tuple[str, int, int, int]]:
@@ -22,18 +31,22 @@ def scan_modules() -> list[tuple[str, int, int, int]]:
         if any(part in SKIP for part in p.parts):
             continue
         src = p.read_text(encoding="utf-8")
-        rows.append((
-            str(p.relative_to(ROOT)),
-            len(src.splitlines()),
-            len(re.findall(r"NotImplementedError", src)),
-            len(re.findall(r"TODO\(build\)", src)),
-        ))
+        rows.append(
+            (
+                str(p.relative_to(ROOT)),
+                len(src.splitlines()),
+                len(re.findall(r"NotImplementedError", src)),
+                len(re.findall(r"TODO\(build\)", src)),
+            )
+        )
     return rows
 
 
 def scan_docs() -> list[tuple[str, int]]:
-    return [(str(p.relative_to(ROOT)), len(p.read_text(encoding="utf-8").splitlines()))
-            for p in sorted(ROOT.glob("docs/*.md"), key=lambda x: x.name)]
+    return [
+        (str(p.relative_to(ROOT)), len(p.read_text(encoding="utf-8").splitlines()))
+        for p in sorted(ROOT.glob("docs/*.md"), key=lambda x: x.name)
+    ]
 
 
 def main() -> int:
@@ -45,12 +58,10 @@ def main() -> int:
     out: list[str] = [
         "# Skeleton Map",
         "",
-        "**Generated from the tree** — regenerate with "
-        "`python scripts/gen_skeleton_map.py`.",
+        "**Generated from the tree** — regenerate with `python scripts/gen_skeleton_map.py`.",
         "",
         f"- **{len(rows)}** Python modules, **{total_lines}** lines",
-        f"- **{total_stubs}** `NotImplementedError` markers, "
-        f"**{total_todos}** `TODO(build)` notes",
+        f"- **{total_stubs}** `NotImplementedError` markers, **{total_todos}** `TODO(build)` notes",
         f"- **{len(docs)}** design docs, **{sum(d[1] for d in docs)}** lines",
         "",
         "Every module defines its interface, its invariants, and its implementation notes.",
@@ -87,8 +98,10 @@ def main() -> int:
     ]
     dest = ROOT / "docs/00_skeleton_map.md"
     dest.write_text("\n".join(out), encoding="utf-8")
-    print(f"wrote {dest.relative_to(ROOT)}: {len(rows)} modules, "
-          f"{total_lines} lines, {total_stubs} stubs")
+    print(
+        f"wrote {dest.relative_to(ROOT)}: {len(rows)} modules, "
+        f"{total_lines} lines, {total_stubs} stubs"
+    )
     return 0
 
 

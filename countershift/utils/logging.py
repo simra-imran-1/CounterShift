@@ -21,8 +21,19 @@ def get_logger(name: str, level: str = "INFO") -> logging.Logger:
     TODO(build): RichHandler if available, else StreamHandler with a compact format;
     keep timestamps off in headless mode so sweep logs diff cleanly.
     """
-    raise NotImplementedError
+    global _CONFIGURED
+    logger = logging.getLogger(name)
+    logger.setLevel(getattr(logging, str(level).upper(), logging.INFO))
+    if not _CONFIGURED:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        root = logging.getLogger()
+        root.handlers.clear()
+        root.addHandler(handler)
+        root.setLevel(logging.INFO)
+        _CONFIGURED = True
+    return logger
 
 
 def set_level(level: str) -> None:
-    raise NotImplementedError
+    logging.getLogger().setLevel(getattr(logging, str(level).upper(), logging.INFO))

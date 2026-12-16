@@ -8,6 +8,7 @@ actually cause trouble: which build am I on, can it import, and does a fight run
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 from pathlib import Path
@@ -26,13 +27,16 @@ def build_stamp() -> tuple[str, str, str]:
     version = getattr(countershift, "__version__", "unknown")
 
     commit = "no .git (zip copy)"
-    try:
-        commit = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=5,
-        ).stdout.strip() or commit
-    except Exception:
-        pass
+    with contextlib.suppress(Exception):
+        commit = (
+            subprocess.run(
+                ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout.strip()
+            or commit
+        )
 
     # Fingerprint the build by FEATURES, not by version number: several different builds
     # all called themselves 0.2.0, which wasted everyone's time.
@@ -43,8 +47,9 @@ def build_stamp() -> tuple[str, str, str]:
         features.append("calibrated HP")
     if (ROOT / "PLAY.bat").exists():
         features.append("launchers")
-    if (ROOT / "countershift" / "render" / "hud.py").exists() and \
-            "MODE_HINTS" in (ROOT / "countershift" / "render" / "hud.py").read_text(encoding="utf-8"):
+    if (ROOT / "countershift" / "render" / "hud.py").exists() and "MODE_HINTS" in (
+        ROOT / "countershift" / "render" / "hud.py"
+    ).read_text(encoding="utf-8"):
         features.append("teaching HUD")
 
     if len(features) >= 4:
@@ -71,8 +76,6 @@ def main() -> int:
         problems.append("this copy is out of date — extract CounterShift-latest.zip over it")
 
     print(f"python   {sys.version.split()[0]}  ({sys.executable})")
-    if sys.version_info < (3, 10):
-        problems.append("Python 3.10+ required")
     if ".venv" not in sys.executable and "venv" not in sys.executable:
         warns.append("not running inside .venv — activate it, or you may get the wrong pygame")
 
@@ -92,9 +95,8 @@ def main() -> int:
     print("\nsimulation (no window)")
     try:
         from countershift.core.config import load_config
-        from countershift.play.fight import Fight
-
         from countershift.entities.intent import Intent
+        from countershift.play.fight import Fight
 
         cfg = load_config("base")
         fight = Fight(cfg, seed=1)
@@ -110,11 +112,13 @@ def main() -> int:
             presets = cfg.section("difficulty")["presets"]
             default = cfg.get("difficulty.default")
             pre = presets[default]
-            print(f"       default difficulty '{default}': boss {pre['boss_hp']}, "
-                  f"you {pre['player_hp']}, aiming for ~{pre['target_seconds']}s")
+            print(
+                f"       default difficulty '{default}': boss {pre['boss_hp']}, "
+                f"you {pre['player_hp']}, aiming for ~{pre['target_seconds']}s"
+            )
         except Exception:
             print("       no difficulty presets in this build")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"  {BAD} fight failed: {type(exc).__name__}: {exc}")
         problems.append(f"simulation error: {type(exc).__name__}: {exc}")
 
@@ -125,7 +129,7 @@ def main() -> int:
 
             App(load_config("base"), debug_policy=True, seed=1)
             print(f"\n  {OK} window layer builds")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"\n  {BAD} window layer: {type(exc).__name__}: {exc}")
             problems.append(f"render error: {type(exc).__name__}: {exc}")
 
@@ -139,7 +143,7 @@ def main() -> int:
 
     for w in warns:
         print(f"{WARN} {w}")
-    print("READY. Play it:\n\n    python scripts/run_game.py --bot-demo\n")
+    print("READY. Play it:\n\n    python scripts/run_game.py --policy rule_based\n")
     return 0
 
 

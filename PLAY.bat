@@ -4,10 +4,11 @@ title CounterShift
 cd /d "%~dp0"
 
 REM Any arguments are passed through, for example:
-REM     PLAY.bat --easy       (450 HP boss, 160 HP you)
-REM     PLAY.bat --hard       (900 HP boss, 100 HP you)
+REM     PLAY.bat --easy       (1630 HP boss, 520 HP you)
+REM     PLAY.bat --hard       (4080 HP boss, 1300 HP you)
 REM     PLAY.bat --boss-hp 500
-REM     PLAY.bat --bot-demo   (boss cycles all four modes)
+REM     PLAY.bat --policy static_chase
+REM     PLAY.bat --bot-demo   (opt-in timed debug mode cycle)
 
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" scripts\run_game.py %*
