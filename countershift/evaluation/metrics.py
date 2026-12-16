@@ -94,6 +94,26 @@ def advantage(df: pd.DataFrame) -> float:
     return float(np.clip((boss_dmg / player_hp - player_dmg / boss_hp).mean(), -1.0, 1.0))
 
 
+def time_to_50pct_boss_progress(df: pd.DataFrame) -> float:
+    """Return the first time at which a fight has dealt half boss HP, else NaN."""
+    if "time_to_50pct_boss_progress" in df.columns:
+        values = pd.to_numeric(df["time_to_50pct_boss_progress"], errors="coerce")
+        return float(values.mean()) if values.notna().any() else float("nan")
+    return float("nan")
+
+
+def time_to_kill(df: pd.DataFrame) -> float:
+    if "time_to_kill" in df.columns:
+        values = pd.to_numeric(df["time_to_kill"], errors="coerce")
+        return float(values.mean()) if values.notna().any() else float("nan")
+    if "outcome" not in df.columns or "duration" not in df.columns:
+        return float("nan")
+    values = pd.to_numeric(
+        df.loc[df["outcome"].astype(str) == "boss_win", "duration"], errors="coerce"
+    )
+    return float(values.mean()) if values.notna().any() else float("nan")
+
+
 def adaptation_speed(df: pd.DataFrame) -> dict[str, float]:
     """Both the honest (exploration fraction) and intuitive (convergence step) forms."""
     exploration = float(df.get("explore_rate", pd.Series([0.0])).mean())
@@ -223,6 +243,7 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
         "converge_time",
         "style_acc",
         "style_unknown_frac",
+        "classifier",
         "converged_rate",
         "counter_accuracy",
         "advantage",
@@ -233,6 +254,10 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
         "duration_ci_low",
         "duration_ci_high",
         "n",
+        "switches_ai",
+        "ai_switches_per_sec",
+        "time_to_50pct_boss_progress",
+        "time_to_kill",
     ]
     if df.empty:
         return pd.DataFrame(columns=columns)
@@ -276,8 +301,7 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
                 if "converged" in group
                 else float("nan"),
                 "counter_accuracy": float(group["counter_accuracy"].mean())
-                if "counter_accuracy" in group
-                and group["counter_accuracy"].notna().any()
+                if "counter_accuracy" in group and group["counter_accuracy"].notna().any()
                 else float("nan"),
                 "classifier": (
                     ",".join(sorted(group["classifier"].dropna().astype(str).unique()))
@@ -292,6 +316,14 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
                 "duration_ci_low": duration_stats["ci_low"],
                 "duration_ci_high": duration_stats["ci_high"],
                 "n": len(group),
+                "switches_ai": float(group["switches_ai"].mean())
+                if "switches_ai" in group
+                else float("nan"),
+                "ai_switches_per_sec": float(group["ai_switches_per_sec"].mean())
+                if "ai_switches_per_sec" in group
+                else float("nan"),
+                "time_to_50pct_boss_progress": time_to_50pct_boss_progress(group),
+                "time_to_kill": time_to_kill(group),
             }
         )
     return pd.DataFrame(rows)

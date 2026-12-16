@@ -67,6 +67,15 @@ MODE_HINTS: dict[BossMode, str] = {
 }
 
 
+def boss_read_sentence(result) -> str:
+    """Generate the end-screen sentence from the recorded fight aggregates."""
+    mode_counts = result.mode_counts or {}
+    style_counts = result.style_counts or {}
+    mode = max(mode_counts, key=mode_counts.get) if mode_counts else "chase"
+    style = max(style_counts, key=style_counts.get) if style_counts else "unknown"
+    return f"I read you as {style.replace('_', ' ')} and spent most of the fight in {mode}."
+
+
 class Hud:
     """Draws the overlay from a WorldSnapshot plus optional AI state."""
 
@@ -161,9 +170,15 @@ class Hud:
             f"distance: {float(features.get('avg_distance', 0.0)):.1f}  "
             f"attacks/s: {float(features.get('attack_rate', 0.0)):.2f}",
             f"decision: {str(ai_state.get('reason', 'observing'))[:38]}",
+            f"learner: {self._learner_summary(ai_state.get('learner', {}))}",
         )
         for index, line in enumerate(lines):
             self._text(surface, line, (40, panel.y + 10 + index * 23), self.font_tiny, PALETTE.text)
+
+    @staticmethod
+    def _learner_summary(state: dict) -> str:
+        table = state.get("table", {}) if isinstance(state, dict) else {}
+        return f"{len(table)} rows" if isinstance(table, dict) else "none"
 
     # --- top: boss ----------------------------------------------------------
     def _draw_top_band(self, surface: pygame.Surface, snap: WorldSnapshot, ai_state: dict) -> None:
@@ -377,6 +392,7 @@ class Hud:
             f"{result.duration:.1f}s   ·   you dealt {int(result.damage_taken)}"
             f"   ·   you took {int(result.damage_dealt)}",
             f"{result.switches} mode switches",
+            boss_read_sentence(result),
         ]
         for i, line in enumerate(lines):
             self._text(

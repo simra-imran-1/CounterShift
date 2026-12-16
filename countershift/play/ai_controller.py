@@ -9,7 +9,6 @@ from typing import Protocol
 from countershift.core.events import Event, EventKind
 from countershift.core.types import BossMode, Decision, FightPhase, PlayerStyle, WorldSnapshot
 from countershift.policy.base import IntervalReport, Policy
-from countershift.policy.guard import PolicyGuard
 from countershift.telemetry.features import FeatureVector
 
 
@@ -35,11 +34,10 @@ class AIController:
     """Owns policy cadence, guard decisions, and interval feedback."""
 
     def __init__(
-        self, fight, policy: Policy, guard: PolicyGuard, style_source: StyleSource, cfg=None
+        self, fight, policy: Policy, style_source: StyleSource, cfg=None
     ) -> None:
         self.fight = fight
         self.policy = policy
-        self.guard = guard
         self.style_source = style_source
         self.cfg = cfg
         self.last_style = PlayerStyle.UNKNOWN
@@ -67,7 +65,6 @@ class AIController:
         self.counter_matches = 0
         self.counter_decisions = 0
         self.policy.reset(fight.seed)
-        self.guard.reset()
 
     def _available(self) -> list[BossMode]:
         return [
@@ -76,6 +73,15 @@ class AIController:
             if mode != self.fight.boss.mode
             and self.fight.registry.can_enter(self.fight.boss, mode)[0]
         ]
+
+    def _learner_values(self, style: PlayerStyle, available: list[BossMode]):
+        """Return current-mode and best-alternative values when the policy exposes them."""
+        if style == PlayerStyle.UNKNOWN or not hasattr(self.policy, "value_for"):
+            return None, None
+        current = self.policy.value_for(style, self.fight.boss.mode, self.fight.snapshot())
+        values = [self.policy.value_for(style, mode, self.fight.snapshot()) for mode in available]
+        values = [value for value in values if value is not None]
+        return current, max(values) if values else None
 
     def _emit(self, kind: EventKind, **data) -> None:
         if self.fight.bus is not None:
@@ -101,6 +107,8 @@ class AIController:
             available_actions=tuple(self._available()),
             terminal=terminal,
             style_changed=self._interval_style_changed,
+            player_max_hp=self.fight.player.stats.max_hp,
+            boss_max_hp=self.fight.boss.stats.max_hp,
         )
         self.policy.observe(report)
         weights = getattr(getattr(self.policy, "cfg", None), "weights", None)
@@ -173,12 +181,7 @@ class AIController:
             )
         if decision is None:
             return
-        accepted, _reason = self.guard.check(world, decision, hold_time, available=available)
-        if accepted is None:
-            feedback = getattr(self.policy, "decision_feedback", None)
-            if feedback:
-                feedback(decision, False)
-            return
+        accepted = decision
         if accepted.exploratory:
             self._emit(EventKind.EXPLORATION, mode=accepted.mode.value, policy=accepted.policy_name)
         requested = self.fight.request_mode(
@@ -196,10 +199,14 @@ class AIController:
                 self.last_switch_toast = accepted.reason
             self._pending_action = accepted.mode
             if accepted.player_style != PlayerStyle.UNKNOWN:
-                from countershift.policy.rule_policy import COUNTER_TABLE
-
                 self.counter_decisions += 1
-                self.counter_matches += int(accepted.mode == COUNTER_TABLE[accepted.player_style])
+                configured = self.cfg.get("policy.rule.counter_table", {}) if self.cfg else {}
+                expected = configured.get(accepted.player_style.value) if configured else None
+                if expected is None:
+                    from countershift.policy.rule_policy import COUNTER_TABLE
+
+                    expected = COUNTER_TABLE[accepted.player_style].value
+                self.counter_matches += int(accepted.mode.value == expected)
             feedback = getattr(self.policy, "decision_feedback", None)
             if feedback:
                 feedback(accepted, True)

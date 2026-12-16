@@ -77,6 +77,7 @@ class FightResult:
     hits_dealt: int = 0
     player_max_hp: float = 0.0
     boss_max_hp: float = 0.0
+    time_to_50pct_boss_progress: float | None = None
 
 
 class Fight:
@@ -136,6 +137,7 @@ class Fight:
 
         self.damage_dealt = 0.0
         self.damage_taken = 0.0
+        self._time_to_50pct_boss_progress: float | None = None
         self.hits_taken = 0
         self.hits_dealt = 0
         self._mode_time: dict[str, float] = {}
@@ -423,6 +425,11 @@ class Fight:
                     )
         if taken > 0:
             self.damage_taken += taken
+            if (
+                self._time_to_50pct_boss_progress is None
+                and self.damage_taken >= self.boss.stats.max_hp * 0.5
+            ):
+                self._time_to_50pct_boss_progress = self.clock.now
             self.hits_dealt += 1
             self._emit(Event(EventKind.PLAYER_ATTACK_HIT, self.clock.now, {"amount": taken}))
             self._emit(
@@ -499,6 +506,7 @@ class Fight:
             hits_dealt=self.hits_dealt,
             player_max_hp=self.player.stats.max_hp,
             boss_max_hp=self.boss.stats.max_hp,
+            time_to_50pct_boss_progress=self._time_to_50pct_boss_progress,
         )
 
     def run(self, max_seconds: float | None = None) -> FightResult:

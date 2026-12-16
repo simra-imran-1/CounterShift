@@ -194,7 +194,8 @@ class Normaliser:
     def load(cls, path):
         import json
 
-        from countershift.persistence.store import SchemaMismatchError
+        class SchemaMismatchError(ValueError):
+            pass
 
         with open(path, encoding="utf-8") as file:
             data = json.load(file)

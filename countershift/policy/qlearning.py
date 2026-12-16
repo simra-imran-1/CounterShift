@@ -51,7 +51,7 @@ from pathlib import Path
 
 from countershift.core.rng import Rng
 from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot
-from countershift.policy.base import IntervalReport, PolicyConfig
+from countershift.policy.base import IntervalReport, PolicyConfig, RewardSmoother
 from countershift.policy.rule_policy import COUNTER_TABLE
 from countershift.telemetry.features import FeatureVector
 
@@ -125,12 +125,13 @@ class QTable:
         mode = max(choices, key=lambda m: self.q(style, bracket, m))
         return mode, self.q(style, bracket, mode)
 
-    def seed_from_rules(self, value: float = 1.0) -> None:
+    def seed_from_rules(self, value: float = 1.0, measured: dict | None = None) -> None:
         for style in STYLE_BUCKETS:
             for bracket in BRACKETS:
                 for mode in (BossMode.CHASE, BossMode.RANGED, BossMode.SHIELD, BossMode.SLAM):
-                    self.values[(style, bracket, mode)] = (
-                        value if mode == COUNTER_TABLE[style] else 0.0
+                    prior = (measured or {}).get((style, mode))
+                    self.values[(style, bracket, mode)] = float(
+                        value if prior is None and mode == COUNTER_TABLE[style] else prior or 0.0
                     )
 
     def to_json(self) -> dict:
@@ -171,11 +172,17 @@ class QLearningPolicy:
         eps0: float = 0.30,
         eps_min: float = 0.05,
         eps_decay: float = 0.85,
+        prior: str = "rule_table",
+        prior_strength: float | None = None,
     ) -> None:
         self.cfg = cfg or PolicyConfig()
         self.table = QTable()
         self.alpha, self.gamma = alpha, gamma
         self.eps0, self.eps_min, self.eps_decay = eps0, eps_min, eps_decay
+        self.prior = prior
+        self.prior_strength = float(
+            cfg.prior_strength if prior_strength is None else prior_strength
+        )
         self.epsilon = eps0
         self.fight_index = 0
         self.rng = Rng(0, "policy/q_learning")
@@ -184,6 +191,8 @@ class QLearningPolicy:
         self._decisions = 0
         self._last_state: tuple[PlayerStyle, int, BossMode] | None = None
         self._proposed_state: tuple[PlayerStyle, int, BossMode] | None = None
+        self._reward_smoother = RewardSmoother()
+        self._explore_cooldown = 0.0
 
     def reset(self, fight_seed: int) -> None:
         """Per-fight reset: keep Q values, recompute epsilon for this fight number."""
@@ -197,8 +206,13 @@ class QLearningPolicy:
         self._decisions = 0
         self._last_state = None
         self._proposed_state = None
-        if not self.table.values:
-            self.table.seed_from_rules()
+        self._reward_smoother.reset()
+        self._explore_cooldown = 0.0
+        if not self.table.values and self.prior != "none":
+            self.table.seed_from_rules(
+                self.prior_strength,
+                {},
+            )
 
     def decide(
         self,
@@ -231,13 +245,22 @@ class QLearningPolicy:
             return Decision(target, 1.0, f"q: unknown -> {target.value}", style, self.name)
         effective_style = style
         bracket = self._bracket(world)
-        explore = self.rng.chance(self.epsilon)
+        explore = self._explore_cooldown <= 0.0 and self.rng.chance(self.epsilon)
         if (
             explore
             and self._explorations + 1
             <= self.cfg.explore_cap_per_fight * (self._decisions + 1) + 1e-9
         ):
-            mode = self.rng.choice(available)
+            best_value = max(
+                self.table.q(effective_style, bracket, candidate) for candidate in available
+            )
+            candidates = [
+                candidate
+                for candidate in available
+                if self.table.q(effective_style, bracket, candidate)
+                >= best_value - self.cfg.explore_floor
+            ]
+            mode = self.rng.choice(candidates)
         else:
             explore = False
             mode, _ = self.table.best(effective_style, bracket, available)
@@ -248,6 +271,7 @@ class QLearningPolicy:
         ):
             return None
         self._decisions += 1
+        self._explore_cooldown = max(0.0, self._explore_cooldown - self.cfg.decision_interval)
         if explore:
             self._explorations += 1
         self._proposed_state = (effective_style, bracket, mode)
@@ -275,11 +299,12 @@ class QLearningPolicy:
         if report.player_style_guess == PlayerStyle.UNKNOWN:
             return
         next_style = report.next_style if report.next_style in STYLE_BUCKETS else style
+        reward = self._reward_smoother.update(report, self.cfg.weights)
         self.table.update(
             style,
             bracket,
             mode,
-            report.reward(self.cfg.weights),
+            reward,
             next_style,
             report.next_phase,
             self.alpha,
@@ -288,6 +313,12 @@ class QLearningPolicy:
             clip=self.cfg.clip,
             available=report.available_actions,
         )
+        if reward > 0.2:
+            self._explore_cooldown = 10.0
+
+    def value_for(self, style, mode, world=None):
+        bracket = self._bracket(world) if world is not None else 1
+        return self.table.q(style, bracket, mode)
 
     def snapshot_state(self) -> dict:
         return {

@@ -74,7 +74,12 @@ class Config(Mapping[str, Any]):
                 raise ValueError(f"{p} must contain a YAML mapping at the top level")
             merged = _deep_merge(merged, data)
             sources.append(str(p))
-        return cls(merged, source=" + ".join(sources))
+        result = cls(merged, source=" + ".join(sources))
+        if len(paths) > 1:
+            unknown = result.validate(Config.load(paths[0]))
+            if unknown:
+                raise ValueError("unknown configuration keys: " + ", ".join(sorted(unknown)))
+        return result
 
     # --- access -------------------------------------------------------------
     def get(self, dotted: str, default: Any = None) -> Any:  # type: ignore[override]
@@ -128,6 +133,26 @@ class Config(Mapping[str, Any]):
                 "player.max_hp": preset["player_hp"],
             }
         )
+
+    def validate(self, reference: Config | Mapping[str, Any] | None = None) -> list[str]:
+        """Return unknown dotted keys relative to a reference configuration."""
+        if reference is None:
+            reference = Config.load(repo_root() / "configs" / "base.yaml")
+        expected = reference.to_dict() if isinstance(reference, Config) else dict(reference)
+        unknown: list[str] = []
+
+        def walk(node: Any, template: Any, prefix: str) -> None:
+            if not isinstance(node, dict) or not isinstance(template, dict):
+                return
+            for key, value in node.items():
+                path = f"{prefix}.{key}" if prefix else str(key)
+                if key not in template:
+                    unknown.append(path)
+                else:
+                    walk(value, template[key], path)
+
+        walk(self._data, expected, "")
+        return unknown
 
     # --- reproducibility ----------------------------------------------------
     def to_dict(self) -> dict[str, Any]:

@@ -1,1 +1,1 @@
-"""Adaptation: rule table, bandit, Q-learning, and the fairness guards around them."""
+"""Boss adaptation policies: static, rule-table, and tabular Q-learning."""

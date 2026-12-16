@@ -39,12 +39,20 @@ from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight
 from countershift.play.observation import Observation
-from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
+from countershift.policy.policies import build_policy
 from countershift.render.arena_view import ArenaView
-from countershift.render.fx import FxManager
 from countershift.render.hud import Hud, HudConfig
 from countershift.render.input import KeyboardSource
 from countershift.render.theme import METRICS, PALETTE, TIMING
+
+
+class _Effects:
+    """No-op effects object; the proposal uses simple shapes only."""
+    def __init__(self, **kwargs): self.enabled = False
+    def __getattr__(self, name): return lambda *args, **kwargs: None
+    def hitstop_active(self, now): return False
+    def shake_offset(self, now): return (0, 0)
+    def clear(self): pass
 
 
 class App:
@@ -84,7 +92,7 @@ class App:
         self.render_clock = pygame.time.Clock()
 
         self.bus = EventBus(max_log=10_000)
-        self.fx = FxManager(
+        self.fx = _Effects(
             enabled=bool(self.cfg.get("display.fx_enabled", True)),
             shake_enabled=bool(self.cfg.get("display.screen_shake", True)),
             hitstop_enabled=bool(self.cfg.get("display.hitstop", True)),
@@ -141,15 +149,11 @@ class App:
                     "feature_schema": self.cfg.get("meta.feature_schema", "1.2.0"),
                 },
             )
-        self.observation = Observation(self.cfg, bus=self.bus, logger=logger)
+        self.observation = Observation(self.cfg, bus=self.bus, logger=logger, session="human")
         self.observation.attach(fight)
         if not self.debug_policy:
-            policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
-            persist_key = (
-                "policy.bandit.persist"
-                if self.policy_name.startswith("bandit")
-                else "policy.qlearning.persist"
-            )
+            policy = build_policy(self.policy_name, self.cfg, seed=self.seed)
+            persist_key = "policy.qlearning.persist"
             persist_path = self.cfg.get(persist_key, "")
             if (
                 not self.fresh
@@ -161,7 +165,6 @@ class App:
             controller = AIController(
                 fight,
                 policy,
-                PolicyGuard(GuardConfig.from_config(self.cfg)),
                 self.observation,
                 self.cfg,
             )
@@ -261,6 +264,8 @@ class App:
                     self._restart()
                 elif ev.key == pygame.K_F1:
                     self.hud.cfg.show_debug = not self.hud.cfg.show_debug
+                elif self.result is not None and ev.key in (pygame.K_1, pygame.K_2, pygame.K_3):
+                    self.observation.update_outcome(noticed_adaptation=ev.key - pygame.K_0)
                 elif ev.key == pygame.K_F2:
                     self.debug_policy = not self.debug_policy
                     self._set_brain(self.debug_policy)
@@ -283,11 +288,10 @@ class App:
         if debug:
             self.fight.policy = "debug_cycle"
             return
-        policy = PolicyFactory.build(self.policy_name, self.cfg, seed=self.seed)
+        policy = build_policy(self.policy_name, self.cfg, seed=self.seed)
         self.ai_controller = AIController(
             self.fight,
             policy,
-            PolicyGuard(GuardConfig.from_config(self.cfg)),
             self.observation,
             self.cfg,
         )
@@ -316,6 +320,25 @@ class App:
 
     # --- main loop ----------------------------------------------------------
     def run(self) -> object | None:
+        """Run the GUI and always finalize a recorded fight."""
+        try:
+            return self._run_loop()
+        finally:
+            if self.record and hasattr(self, "observation"):
+                self.observation.close(
+                    {
+                        "outcome": (
+                            self.result.outcome.value if self.result is not None else "quit"
+                        ),
+                        "duration": (
+                            self.result.duration
+                            if self.result is not None
+                            else self.fight.clock.now
+                        ),
+                    }
+                )
+
+    def _run_loop(self) -> object | None:
         accumulator = 0.0
         fixed_dt = self.fight.clock.dt
 
@@ -343,11 +366,7 @@ class App:
                     if not alive or self.fight.is_over:
                         self.result = self.fight.result()
                         if self.ai_controller is not None:
-                            persist_key = (
-                                "policy.bandit.persist"
-                                if self.policy_name.startswith("bandit")
-                                else "policy.qlearning.persist"
-                            )
+                            persist_key = "policy.qlearning.persist"
                             persist_path = self.cfg.get(persist_key, "")
                             if persist_path and hasattr(self.ai_controller.policy, "save"):
                                 self.ai_controller.policy.save(persist_path)
@@ -399,9 +418,14 @@ class App:
             "policy": self.fight.policy,
             "reason": decision.reason if decision else "observing",
             "features": self.observation.last_features.values,
-            "guard": self.ai_controller.guard.stats() if self.ai_controller else {},
+            "guard": {},
             "switch_t": self.ai_controller.last_switch_t if self.ai_controller else None,
             "switch_reason": self.ai_controller.last_switch_toast if self.ai_controller else "",
+            "learner": (
+                self.ai_controller.policy.snapshot_state()
+                if self.ai_controller and hasattr(self.ai_controller.policy, "snapshot_state")
+                else {}
+            ),
         }
         self.hud.draw(self.logical, snap, ai_state)
         self._draw_callout(snap)

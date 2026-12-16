@@ -45,12 +45,7 @@ class FightFactory:
         fight_cls = importlib.import_module("countershift.play.fight").Fight
         observation_cls = importlib.import_module("countershift.play.observation").Observation
         ai_controller_cls = importlib.import_module("countershift.play.ai_controller").AIController
-        guard_module = importlib.import_module("countershift.policy.guard")
-        guard_config_cls, policy_factory_cls, policy_guard_cls = (
-            guard_module.GuardConfig,
-            guard_module.PolicyFactory,
-            guard_module.PolicyGuard,
-        )
+        policy_factory = importlib.import_module("countershift.policy.policies").build_policy
 
         cfg = cfg.with_overrides(
             {
@@ -74,8 +69,7 @@ class FightFactory:
         observation.attach(fight)
         controller = ai_controller_cls(
             fight,
-            policy_factory_cls.build(policy, cfg),
-            policy_guard_cls(guard_config_cls.from_config(cfg)),
+            policy_factory(policy, cfg),
             observation,
             cfg,
         )

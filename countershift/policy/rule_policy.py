@@ -70,6 +70,8 @@ class RulePolicy:
         self._decisions = 0
         self._unknown_since: float | None = None
         self._probe_index = 0
+        self._last_style = PlayerStyle.UNKNOWN
+        self._style_since = 0.0
 
     def reset(self, fight_seed: int) -> None:
         self._last_decision_t = float("-inf")
@@ -77,6 +79,8 @@ class RulePolicy:
         self._decisions = 0
         self._unknown_since = None
         self._probe_index = 0
+        self._last_style = PlayerStyle.UNKNOWN
+        self._style_since = 0.0
 
     def decide(
         self,
@@ -89,6 +93,13 @@ class RulePolicy:
         if now - self._last_decision_t < self.cfg.decision_interval:
             return None
         self._last_decision_t = now
+        if style != self._last_style:
+            self._last_style, self._style_since = style, now
+        if (
+            style != PlayerStyle.UNKNOWN
+            and now - self._style_since < self.cfg.min_new_style_seconds
+        ):
+            return None
         available = list(BossMode) if available is None else list(available)
         configured = self.cfg.counter_table.get(style.value) if self.cfg.counter_table else None
         target = BossMode(configured) if configured else COUNTER_TABLE.get(style, BossMode.CHASE)
@@ -105,9 +116,12 @@ class RulePolicy:
             self._unknown_since = None
         hp_frac = world.boss.hp / max(world.boss.max_hp, 1e-9)
         if hp_frac <= self.cfg.enrage_hp_frac and style != PlayerStyle.UNKNOWN:
-            enrage_choices = (BossMode.RANGED, BossMode.SLAM)
-            target = next((m for m in enrage_choices if m in available), target)
-            reason = "enrage"
+            # Enrage is allowed to close with the style's ranked counters only;
+            # the old style-agnostic RANGED/SLAM override was actively harmful to
+            # aggressive players.
+            ranked = FALLBACKS.get(style, FALLBACKS[PlayerStyle.UNKNOWN])[:2]
+            target = next((m for m in ranked if m in available), target)
+            reason = "enrage-ranked"
         # Do not treat the active mode as unavailable.  If the policy's target is already
         # active, let the mode FSM continue instead of switching to an unrelated fallback.
         if target == world.boss.mode:

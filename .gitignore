@@ -22,6 +22,8 @@ htmlcov/
 # --- generated data (regenerable; do NOT commit large artifacts) ---
 data/fights/
 data/sweeps/
+data/
+results/
 assets/data/*.parquet
 assets/data/*.csv
 !assets/data/.gitkeep

@@ -136,6 +136,15 @@ class FightLogger:
         os.replace(self._sample_tmp, self.path / "samples.csv")
         _atomic_write(self.path / "outcome.json", json.dumps(outcome, indent=2, default=str))
 
+    def update_outcome(self, **fields) -> None:
+        """Add post-fight questionnaire fields without reopening CSV streams."""
+        path = self.path / "outcome.json"
+        current = {}
+        if path.exists():
+            current = json.loads(path.read_text(encoding="utf-8"))
+        current.update(fields)
+        _atomic_write(path, json.dumps(current, indent=2, default=str))
+
 
 class SweepIndex:
     """Running index for a multi-fight evaluation sweep.
@@ -194,3 +203,30 @@ def _atomic_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
         writer.writeheader()
         writer.writerows(rows)
     os.replace(tmp, path)
+
+
+def recover_logs(root: Path = Path("data/fights")) -> list[Path]:
+    """Finalize logger files left behind by a process killed during a fight."""
+    recovered: list[Path] = []
+    if not root.exists():
+        return recovered
+    for directory in root.rglob("*"):
+        if not directory.is_dir():
+            continue
+        event_tmp = directory / "events.csv.tmp"
+        sample_tmp = directory / "samples.csv.tmp"
+        if not event_tmp.exists() and not sample_tmp.exists():
+            continue
+        if event_tmp.exists() and not (directory / "events.csv").exists():
+            os.replace(event_tmp, directory / "events.csv")
+        elif event_tmp.exists():
+            event_tmp.unlink()
+        if sample_tmp.exists() and not (directory / "samples.csv").exists():
+            os.replace(sample_tmp, directory / "samples.csv")
+        elif sample_tmp.exists():
+            sample_tmp.unlink()
+        outcome = directory / "outcome.json"
+        if not outcome.exists():
+            _atomic_write(outcome, json.dumps({"outcome": "recovered"}, indent=2))
+        recovered.append(directory)
+    return recovered

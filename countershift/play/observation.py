@@ -22,7 +22,14 @@ class Observation:
     """
 
     def __init__(
-        self, cfg, *, bus: EventBus, classifier=None, logger=None, style_true: str = ""
+        self,
+        cfg,
+        *,
+        bus: EventBus,
+        classifier=None,
+        logger=None,
+        style_true: str = "",
+        session: str | None = None,
     ) -> None:
         self.cfg = cfg
         self.bus = bus
@@ -36,18 +43,15 @@ class Observation:
         )
         inner = classifier or ClassifierFactory.build(cfg.get("modeling.classifier", "auto"), cfg)
         if hasattr(inner, "manual_mode"):
-            inner.manual_mode = not bool(style_true)
+            selected_session = session or str(cfg.get("modeling.session", "bot"))
+            if selected_session not in {"bot", "human"}:
+                raise ValueError("modeling.session must be 'bot' or 'human'")
+            inner.manual_mode = selected_session == "human"
         self.classifier_name = getattr(
             inner, "_classifier_name", cfg.get("modeling.classifier", "rule")
         )
         smooth = cfg.get("modeling.smoothing", {}) or {}
-        self.estimator = SmoothedStyleEstimator(
-            inner,
-            int(smooth.get("k", 3)),
-            int(smooth.get("n", 5)),
-            float(smooth.get("confidence_floor", 0.55)),
-            int(smooth.get("defensive_k", smooth.get("k", 3))),
-        )
+        self.estimator = SmoothedStyleEstimator(inner, int(smooth.get("k", 3)), int(smooth.get("n", 5)), float(smooth.get("confidence_floor", 0.55)), int(smooth.get("defensive_k", smooth.get("k", 3))))
         self._warmup_seconds = float(cfg.get("modeling.warmup_exclude_seconds", 4.0))
         self.style = PlayerStyle.UNKNOWN
         self.confidence = 0.0
@@ -135,3 +139,7 @@ class Observation:
     def close(self, outcome=None) -> None:
         if self.logger:
             self.logger.close(outcome or {})
+
+    def update_outcome(self, **fields) -> None:
+        if self.logger:
+            self.logger.update_outcome(**fields)

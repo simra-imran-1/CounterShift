@@ -260,17 +260,6 @@ def build_all(index_df: pd.DataFrame, out_dir: Path) -> list[Path]:
             json.loads(q_path.read_text(encoding="utf-8")).get("table", {})
         ).as_frame()
     outputs.append(fig_qtable_heatmap(q_state, out_dir / "fig_05_qtable_heatmap.png"))
-    bandit_state = pd.DataFrame(columns=["style", "mode", "mean"])
-    bandit_path = Path("models/bandit.json")
-    if bandit_path.exists():
-        import json
-
-        from countershift.policy.bandit_policy import BanditTable
-
-        bandit_state = BanditTable.from_json(
-            json.loads(bandit_path.read_text(encoding="utf-8")).get("table", {})
-        ).as_frame()
-    outputs.append(fig_bandit_bars(bandit_state, out_dir / "fig_06_bandit_bars.png"))
     report = {}
     report_path = Path("reports/classifier_eval.json")
     if report_path.exists():

@@ -9,12 +9,11 @@ Architecture at a glance
     entities/     player, boss, projectiles, input intents
     combat/       boss modes (FSM), hit resolution, spawn
     telemetry/    sliding-window features, behavior tracker, fight logs
-    modeling/     player-style classifier (rules / k-means / supervised)
-    policy/       adaptation layer (rule table / bandit / Q-learning) + fairness guards
-    play/         fight orchestrator, sessions, scripted bots, replay
-    render/       pygame only lives here: theme, arena view, HUD, FX, app
+    modeling/     threshold and Naive Bayes player-style classifier
+    policy/       static, rule-table, and Q-learning boss policies
+    play/         fight orchestrator, sessions, and four scripted bots
+    render/       pygame shapes, arena view, HUD, and app
     evaluation/   headless sweeps, metrics, report figures
-    persistence/  versioned artifact store
 
 Golden rules
     1. Simulation is pure and pygame-free; rendering is a read-only consumer.

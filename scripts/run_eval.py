@@ -25,19 +25,34 @@ def main() -> int:
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--no-figures", action="store_true")
+    parser.add_argument("--cap", type=float, choices=[90.0, 150.0], default=None)
     parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default=None)
-    parser.add_argument(
-        "--classifier", choices=["auto", "rule", "gnb", "rf", "kmeans"], default=None
-    )
+    parser.add_argument("--classifier", choices=["auto", "rule", "gnb"], default=None)
     parser.add_argument("--tier", choices=["novice", "regular", "expert"], default="regular")
+    parser.add_argument("--train-fights", type=int, default=0)
     args = parser.parse_args()
     from countershift.core.config import Config
     from countershift.evaluation.harness import SweepRunner, SweepSpec
     from countershift.evaluation.metrics import summarize
     from countershift.evaluation.plots import build_all
-
     cfg = Config.load(args.config)
     difficulty = args.difficulty or cfg.get("difficulty.default", "medium")
+
+    if args.train_fights:
+        from countershift.evaluation.harness import LearningCurveRunner
+
+        for learner in ("q_learning",):
+            for bot in ("rusher", "kiter", "camper"):
+                LearningCurveRunner().run(
+                    learner,
+                    bot,
+                    fights=args.train_fights,
+                    seed=args.seeds,
+                    config_path=args.config,
+                    difficulty=difficulty,
+                    fresh=True,
+                )
+
     policies = cfg.get("evaluation.policies", None)
     bots = cfg.get("evaluation.bots", None)
     spec = SweepSpec(
@@ -45,10 +60,14 @@ def main() -> int:
         bots=list(bots or []),
         seeds=list(range(args.seeds)),
         workers=args.workers,
-        max_fight_seconds=float(cfg.get("evaluation.max_fight_seconds", 90.0)),
+        max_fight_seconds=float(
+            args.cap
+            if args.cap is not None
+            else cfg.get("evaluation.max_fight_seconds_long", 150.0)
+        ),
         save_logs=bool(cfg.get("evaluation.save_logs", True)),
         config_path=args.config,
-        out_dir=str(cfg.get("evaluation.out_dir", "data/sweeps")),
+        out_dir=str(cfg.get("evaluation.out_dir", "results")),
         difficulty=difficulty,
         tier=args.tier,
         classifier=args.classifier,
@@ -56,7 +75,7 @@ def main() -> int:
     frame = SweepRunner(spec).run()
     print(summarize(frame).to_string(index=False))
     if not args.no_figures:
-        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "reports/figures"))))
+        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "results"))))
     return 0
 
 

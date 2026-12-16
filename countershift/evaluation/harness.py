@@ -43,7 +43,7 @@ from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight
 from countershift.play.observation import Observation
-from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
+from countershift.policy.policies import build_policy
 
 
 @dataclass
@@ -137,9 +137,7 @@ class SweepRunner:
                     "workers": self.spec.workers,
                     "cells": len(cells),
                     "classifier": (
-                        str(frame["classifier"].iloc[0])
-                        if "classifier" in frame
-                        else "unknown"
+                        str(frame["classifier"].iloc[0]) if "classifier" in frame else "unknown"
                     ),
                     "config_path": self.spec.config_path,
                     "difficulty": self.spec.difficulty,
@@ -210,7 +208,7 @@ class SweepRunner:
             fight_id=f"{policy}_{bot}_{seed}",
             max_seconds=max_fight_seconds,
         )
-        policy_obj = PolicyFactory.build(policy, cfg, seed=seed)
+        policy_obj = build_policy(policy, cfg, seed=seed)
         style_true = {"rusher": "aggressive", "kiter": "hit_and_run", "camper": "defensive"}.get(
             bot, ""
         )
@@ -232,10 +230,12 @@ class SweepRunner:
                     "feature_schema": cfg.get("meta.feature_schema", "1.2.0"),
                 },
             )
-        observation = Observation(cfg, bus=fight.bus, style_true=style_true, logger=logger)
+        observation = Observation(
+            cfg, bus=fight.bus, style_true=style_true, logger=logger, session="bot"
+        )
         observation.attach(fight)
         controller = AIController(
-            fight, policy_obj, PolicyGuard(GuardConfig.from_config(cfg)), observation, cfg
+            fight, policy_obj, observation, cfg
         )
         fight.attach_ai(controller)
         result = fight.run(max_seconds=max_fight_seconds)
@@ -255,6 +255,9 @@ class SweepRunner:
             "dmg_by_boss": result.damage_dealt,
             "dmg_by_player": result.damage_taken,
             "switches": result.switches,
+            "switches_ai": result.switches,
+            "switches_self": 0,
+            "ai_switches_per_sec": result.switches / max(result.duration, 1e-9),
             "mode_counts": result.mode_counts,
             "style_counts": result.style_counts,
             "guard_blocks": sum(
@@ -282,6 +285,15 @@ class SweepRunner:
             result.player_max_hp, 1e-9
         ) - result.damage_taken / max(result.boss_max_hp, 1e-9)
         row["advantage_rate"] = row["advantage"] / max(result.duration, 1e-9)
+        row["advantage_at_cap"] = row["advantage"]
+        row["time_to_50pct_boss_progress"] = (
+            result.time_to_50pct_boss_progress
+            if result.time_to_50pct_boss_progress is not None
+            else float("nan")
+        )
+        row["time_to_kill"] = (
+            result.duration if result.outcome.value == "boss_win" else float("nan")
+        )
         row["explore_rate"] = stats.get("explore_rate", 0.0)
         import math
 
@@ -411,7 +423,7 @@ class LearningCurveRunner:
                 seed=seed + index,
             )
             if policy_obj is None:
-                policy_obj = PolicyFactory.build(policy_kind, cfg, seed=seed)
+                policy_obj = build_policy(policy_kind, cfg, seed=seed)
                 persist = cfg.get(
                     "policy."
                     f"{('bandit' if policy_kind.startswith('bandit') else 'qlearning')}.persist",
@@ -422,7 +434,7 @@ class LearningCurveRunner:
             observation = Observation(cfg, bus=fight.bus, style_true=bot)
             observation.attach(fight)
             controller = AIController(
-                fight, policy_obj, PolicyGuard(GuardConfig.from_config(cfg)), observation, cfg
+                fight, policy_obj, observation, cfg
             )
             fight.attach_ai(controller)
             result = fight.run()

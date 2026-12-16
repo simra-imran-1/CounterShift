@@ -39,6 +39,7 @@ STATUS: STUB — interface agreed, bodies pending.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -64,6 +65,8 @@ class IntervalReport:
     style_changed: bool = False
     accepted_action: BossMode | None = None
     available_actions: tuple[BossMode, ...] = ()
+    player_max_hp: float = 1.0
+    boss_max_hp: float = 1.0
 
     def reward(self, weights: dict[str, float] | None = None) -> float:
         """Compute r per the definition above.
@@ -72,6 +75,7 @@ class IntervalReport:
         damage inflicted on the boss, matching the names in ``FightResult``.
         """
         weights = weights or {}
+        kind = str(weights.get("kind", "legacy"))
         hit = float(weights.get("hit", 1.0))
         taken = float(weights.get("taken", 1.0))
         style_miss_weight = float(weights.get("style_miss", 0.5))
@@ -87,9 +91,14 @@ class IntervalReport:
         }
         style_miss = damage_mode and self.damage_dealt <= 0.0 and self.damage_taken > 0.0
         switch_penalty = self.switches if not self.style_changed else 0
+        if kind == "advantage":
+            dealt = self.damage_dealt / max(float(self.player_max_hp), 1e-9)
+            received = self.damage_taken / max(float(self.boss_max_hp), 1e-9)
+        else:
+            dealt, received = self.damage_dealt, self.damage_taken
         reward = (
-            hit * self.damage_dealt
-            - taken * self.damage_taken
+            hit * dealt
+            - taken * received
             - style_miss_weight * float(style_miss)
             - switch_weight * switch_penalty
             + (win_weight if self.fight_won else 0.0)
@@ -100,6 +109,26 @@ class IntervalReport:
             reward += no_progress_weight
         clip = float(weights.get("clip", 20.0))
         return max(-abs(clip), min(abs(clip), float(reward)))
+
+
+class RewardSmoother:
+    """Three-interval EMA used by both learners; sparse volleys remain visible."""
+
+    def __init__(self, span: int = 3) -> None:
+        self.values = deque(maxlen=span)
+
+    def reset(self) -> None:
+        self.values.clear()
+
+    def update(self, report: IntervalReport, weights: dict[str, float]) -> float:
+        value = report.reward(weights)
+        self.values.append(value)
+        # A short arithmetic EMA is deterministic and has no warm-up bias.
+        alpha = 2.0 / (len(self.values) + 1.0)
+        result = 0.0
+        for item in self.values:
+            result = alpha * item + (1.0 - alpha) * result
+        return result
 
 
 @dataclass
@@ -121,6 +150,12 @@ class PolicyConfig:
         }
     )
     counter_table: dict[str, str] = field(default_factory=dict)
+    reward_kind: str = "advantage"
+    prior_strength: float = 5.0
+    hold_margin: float = 0.05
+    max_hold: float = 20.0
+    explore_floor: float = 0.30
+    min_new_style_seconds: float = 3.0
 
     @classmethod
     def from_config(cls, cfg) -> PolicyConfig:
@@ -139,6 +174,7 @@ class PolicyConfig:
                 else get("policy.reward.clip", get("reward.clip", 20.0))
             ),
             weights={
+                "kind": str(get("policy.reward.kind", "advantage")),
                 "hit": float(get("policy.reward.hit", get("reward.hit", 1.0))),
                 "taken": float(get("policy.reward.taken", get("reward.taken", 1.0))),
                 "style_miss": float(get("policy.reward.style_miss", get("reward.style_miss", 0.5))),
@@ -150,6 +186,14 @@ class PolicyConfig:
                 ),
             },
             counter_table=dict(get("policy.rule.counter_table", {}) or {}),
+            reward_kind=str(get("policy.reward.kind", "advantage")),
+            prior_strength=float(
+                get("policy.bandit.prior_strength", get("policy.qlearning.prior_strength", 5.0))
+            ),
+            hold_margin=float(get("policy.hold_margin", 0.05)),
+            max_hold=float(get("policy.max_hold", 20.0)),
+            explore_floor=float(get("policy.explore_floor", 0.30)),
+            min_new_style_seconds=float(get("policy.rule.min_new_style_seconds", 3.0)),
         )
 
 

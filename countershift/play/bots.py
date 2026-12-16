@@ -228,6 +228,30 @@ class NoisyHumanBot(KiterBot):
         super().__init__(rng, reaction_delay=reaction_delay, aim_noise=aim_noise)
 
 
+class ShifterBot(BotController):
+    """Seeded rusher-to-camper switch used to measure adaptation latency."""
+
+    name, archetype = "shifter", "shifter"
+
+    def __init__(self, rng: Rng, *, switch_at: float | None = None, **kwargs) -> None:
+        super().__init__(rng, **kwargs)
+        self.switch_at = switch_at
+        self._rusher = RusherBot(rng.fork("rusher"), **kwargs)
+        self._camper = CamperBot(rng.fork("camper"), **kwargs)
+
+    def reset(self, world) -> None:
+        super().reset(world)
+        self._switch_at = self.switch_at or self.rng.uniform(20.0, 35.0)
+        self._rusher.reset(world)
+        self._camper.reset(world)
+
+    def _policy(self, world) -> Intent:
+        dt = getattr(self, "_current_dt", 1 / 60)
+        if world.t < self._switch_at:
+            return self._rusher.poll(dt, world)
+        return self._camper.poll(dt, world)
+
+
 class BotFactory:
     @staticmethod
     def build(kind: str, rng: Rng, cfg=None, tier: str = "regular") -> BotController:
@@ -284,6 +308,10 @@ class BotFactory:
                 if cfg
                 else 0.26,
                 aim_noise=float(cfg.get("bots.noisy_human.aim_noise", 0.14)) if cfg else 0.14,
+            )
+        if kind == "shifter":
+            return ShifterBot(
+                rng.fork("shifter"), reaction_delay=reaction_delay, aim_noise=aim_noise
             )
         if kind == "blended":
             return BlendedBot(

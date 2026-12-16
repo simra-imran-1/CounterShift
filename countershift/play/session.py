@@ -32,7 +32,7 @@ from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight, FightResult
 from countershift.play.observation import Observation
-from countershift.policy.guard import GuardConfig, PolicyFactory, PolicyGuard
+from countershift.policy.policies import build_policy
 from countershift.telemetry.features import FEATURE_SCHEMA_VERSION
 
 
@@ -71,7 +71,7 @@ class Session:
         raw_cfg = game_cfg or load_config("base")
         selected_difficulty = cfg.difficulty or raw_cfg.get("difficulty.selected")
         self.game_cfg = raw_cfg.with_difficulty(selected_difficulty)
-        self.policy = PolicyFactory.build(cfg.policy_kind, self.game_cfg, seed=cfg.seed)
+        self.policy = build_policy(cfg.policy_kind, self.game_cfg, seed=cfg.seed)
         if cfg.persist_policy and not cfg.fresh and Path(cfg.policy_path).exists():
             try:
                 saved = json.loads(Path(cfg.policy_path).read_text(encoding="utf-8"))
@@ -105,7 +105,6 @@ class Session:
             controller = AIController(
                 fight,
                 self.policy,
-                PolicyGuard(GuardConfig.from_config(self.game_cfg)),
                 observation,
                 self.game_cfg,
             )
@@ -184,11 +183,7 @@ class Session:
         ]
         state = payload.get("policy_state")
         if state is not None and hasattr(self.policy, "table"):
-            if self.cfg.policy_kind.startswith("bandit"):
-                from countershift.policy.bandit_policy import BanditTable
-
-                self.policy.table = BanditTable.from_json(state.get("table", {}))
-            elif self.cfg.policy_kind == "q_learning":
+            if self.cfg.policy_kind == "q_learning":
                 from countershift.policy.qlearning import QTable
 
                 self.policy.table = QTable.from_json(state.get("table", {}))

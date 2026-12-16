@@ -93,7 +93,7 @@ class CorpusBuilder:
 
     def build(self, spec: CorpusSpec, runner=None) -> pd.DataFrame:
         if runner is None:
-            raise ValueError("CorpusBuilder.build requires a runner from play.corpus")
+            raise ValueError("CorpusBuilder.build requires a headless fight runner")
         rows = []
         for i in range(spec.n_fights):
             rows.extend(runner.run_fight(spec, i))

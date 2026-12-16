@@ -51,7 +51,6 @@ def main() -> int:
         default="rule_based",
         choices=[
             "rule_based",
-            "bandit_ucb",
             "q_learning",
             "static_chase",
             "static_ranged",

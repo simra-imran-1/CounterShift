@@ -189,6 +189,7 @@ telemetry:
 # -----------------------------------------------------------------------------
 modeling:
   classifier: "auto"            # auto | rule | kmeans | gnb | rf
+  session: "bot"                # bot | human; selected by the caller for live play
   allow_unfitted: false
   classify_interval: 0.5
   unknown_floor: 0.45
@@ -208,10 +209,12 @@ modeling:
     human_aggressive_distance: 190
     human_hit_and_run_min_attack_rate: 0.25
   smoothing:
+    kind: "kn"                  # kn | hmm
     k: 3                        # must win k of ...
     n: 5                        # ... the last n windows
     defensive_k: 3              # require sustained range-holding evidence
     confidence_floor: 0.55
+    sticky: 0.90
     min_hold_seconds: 0.80      # policy ignores younger styles
   kmeans:
     k: 3
@@ -237,12 +240,17 @@ policy:
   decision_interval: 1.0        # proposal says 1-2 s; 1.0 for adaptive policies
   explore_cap_per_fight: 0.25
   min_style_hold: 0.80
+  hold_margin: 0.05
+  max_hold: 20.0
+  explore_floor: 0.30
   rule:
+    min_new_style_seconds: 3.0
     # Measured at medium difficulty: CHASE is the strongest response to the
     # hit-and-run/kiter archetype; SLAM remains a ranked fallback.
     counter_table: {aggressive: shield, defensive: ranged, hit_and_run: chase, unknown: chase}
 
   reward:
+    kind: "advantage"            # normalized progress differential | legacy damage
     hit: 1.0                    # per hp dealt to the player
     taken: 1.0                  # per hp taken from the boss (subtracted)
     style_miss: 0.5             # chosen mode failed to pressure the detected style
@@ -257,9 +265,11 @@ policy:
     c: 1.2                      # UCB exploration coefficient
     epsilon: 0.15
     prior: "rule_table"         # cold-start from the counter table
+    prior_strength: 5
     persist: "models/bandit.json"
 
   qlearning:
+    prior_strength: 5
     alpha: 0.25
     gamma: 0.90
     epsilon_start: 0.30
@@ -282,6 +292,9 @@ policy:
 # Bots — the test subjects. Ground truth for the corpus.
 # -----------------------------------------------------------------------------
 bots:
+  shifter:
+    switch_min_seconds: 20.0
+    switch_max_seconds: 35.0
   tiers:
     novice: {reaction_delay: 1.35, aim_noise: 1.35, dodge_discipline: 0.75}
     regular: {reaction_delay: 1.0, aim_noise: 1.0, dodge_discipline: 1.0}
@@ -310,12 +323,12 @@ bots:
 # Evaluation
 # -----------------------------------------------------------------------------
 evaluation:
-  max_fight_seconds: 90
+  max_fight_seconds: 150
+  max_fight_seconds_long: 150
   seeds: 20
   workers: 1
   save_logs: true
-  policies: [static_chase, static_ranged, static_shield, static_slam,
-             rule_based, bandit_ucb, q_learning]
+  policies: [static_chase, rule_based, q_learning]
   bots: [rusher, kiter, camper, random, blended, noisy_human]
   learning_curve:
     fights: 30
