@@ -397,9 +397,10 @@ class SupervisedClassifier:
           for the adaptation story.
     """
 
-    def __init__(self, kind: str = "gnb", seed: int = 0) -> None:
+    def __init__(self, kind: str = "gnb", seed: int = 0, var_smoothing: float = 1e-9) -> None:
         self.kind = kind
         self.seed = seed
+        self.var_smoothing = var_smoothing
 
     def fit(self, features: np.ndarray, y: np.ndarray | None = None) -> SupervisedClassifier:
         if y is None:
@@ -416,7 +417,7 @@ class SupervisedClassifier:
         else:
             from sklearn.naive_bayes import GaussianNB
 
-            self.model = GaussianNB()
+            self.model = GaussianNB(var_smoothing=self.var_smoothing)
         self.model.fit(features, y)
         self.schema_version = FEATURE_SCHEMA_VERSION
         return self
@@ -615,7 +616,12 @@ class ClassifierFactory:
         if kind == "kmeans":
             classifier = KMeansClusterClassifier()
         elif kind in ("gnb", "rf"):
-            classifier = SupervisedClassifier(kind)
+            smoothing = float(
+                cfg.get("modeling.supervised.var_smoothing", 1e-9)
+                if cfg is not None
+                else 1e-9
+            )
+            classifier = SupervisedClassifier(kind, var_smoothing=smoothing)
         else:
             raise ValueError(f"unknown classifier: {kind}")
         # A configured artifact is loaded at construction time, not on the first

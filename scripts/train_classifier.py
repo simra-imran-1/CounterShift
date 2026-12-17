@@ -67,14 +67,26 @@ def main() -> int:
     report["grouped_folds"] = len(folds)
     Path("reports").mkdir(exist_ok=True)
     if len(test_clean):
-        robustness = robustness_curve(model, test_clean, [0.0, 0.05, 0.10, 0.20], seed=0)
+        robustness = robustness_curve(model, test_clean, [0.0, 0.01, 0.05, 0.20], seed=0)
         robustness.to_csv("reports/classifier_robustness.csv", index=False)
         report["robustness"] = robustness.to_dict(orient="records")
     Path("reports/classifier_eval.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
     recalls = [report.get("per_class", {}).get(label, {}).get("recall", 0.0)
                for label in ("aggressive", "defensive", "hit_and_run")]
-    if report.get("accuracy", 0.0) < 0.90 or any(recall < 0.85 for recall in recalls):
+    noise_accuracy = next(
+        (
+            row["accuracy"]
+            for row in report.get("robustness", [])
+            if abs(float(row.get("noise", -1.0)) - 0.01) < 1e-9
+        ),
+        0.0,
+    )
+    if (
+        report.get("accuracy", 0.0) < 0.90
+        or noise_accuracy < 0.90
+        or any(recall < 0.85 for recall in recalls)
+    ):
         print("classifier validation failed; existing model artifacts were preserved", file=sys.stderr)
         return 1
     Path("assets/models").mkdir(parents=True, exist_ok=True)

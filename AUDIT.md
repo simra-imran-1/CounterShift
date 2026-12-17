@@ -17,14 +17,27 @@ harness plus `scripts/run_eval.py` implement F8.
 - F8 done: headless static/rule/Q-learning comparison with CSV and three figures;
   adaptation-speed is a two-panel figure backed by a separate shifter measurement.
 
-## Balance target result
+## Final evaluation result
 
-The required smoke and full evaluations completed with zero aborted rows. The final
-config-only shield tuning gives rule-based 40% boss wins against rusher over 25 seeds.
-The broader requested balance window was not fully reached: camper remains above the
-20–80% target ceiling and the trained learner did not reach the rusher target. No
-bot-specific branches or extra policy statistics were added; these are reported as
-real limitations of the current shared combat tuning.
+The required 600-fight sweep completed with zero aborted rows: 25 seeds for each
+policy/bot pair at medium difficulty. Values below are boss win rates from
+`results/summary.csv`.
+
+| Policy | rusher | kiter | camper | random |
+|---|---:|---:|---:|---:|
+| static_chase | 0% | 100% | 0% | 0% |
+| static_ranged | 0% | 28% | 100% | 0% |
+| static_shield | 0% | 0% | 88% | 0% |
+| static_slam | 0% | 100% | 0% | 4% |
+| rule_based | 40% | 100% | 100% | 0% |
+| q_learning | 0% | 44% | 96% | 0% |
+
+Q-learning never beats the rusher; rule-based reaches 40%, so this remains a
+limitation and was not tuned further. The random bot is a no-style control and
+almost always times out. The separate 25-seed shifter run measured mean response
+times of 5.71 s for rule-based and 6.19 s for Q-learning; both share the same
+classifier, so this is not a policy comparison. The default fight cap in
+`play/fight.py` is 300 s.
 
 Reproducibility commands:
 
@@ -32,6 +45,7 @@ Reproducibility commands:
 python scripts/generate_corpus.py
 python scripts/train_classifier.py
 python scripts/run_eval.py --seeds 25 --train-fights 90
+pytest
 ```
 
 Generated corpus, learner state, evaluation CSVs, and graphs are runtime artifacts.

@@ -172,6 +172,7 @@ class QLearningPolicy:
         eps0: float = 0.30,
         eps_min: float = 0.05,
         eps_decay: float = 0.85,
+        greedy: bool = False,
         prior: str = "rule_table",
         prior_strength: float | None = None,
     ) -> None:
@@ -179,6 +180,7 @@ class QLearningPolicy:
         self.table = QTable()
         self.alpha, self.gamma = alpha, gamma
         self.eps0, self.eps_min, self.eps_decay = eps0, eps_min, eps_decay
+        self.greedy = greedy
         self.prior = prior
         self.prior_strength = float(
             cfg.prior_strength if prior_strength is None else prior_strength
@@ -197,7 +199,9 @@ class QLearningPolicy:
     def reset(self, fight_seed: int) -> None:
         """Per-fight reset: keep Q values, recompute epsilon for this fight number."""
         self.fight_index += 1
-        self.epsilon = max(self.eps_min, 0.5 * (0.97 ** max(0, self.fight_index - 1)))
+        self.epsilon = 0.0 if self.greedy else max(
+            self.eps_min, self.eps0 * (self.eps_decay ** max(0, self.fight_index - 1))
+        )
         self.rng = Rng(fight_seed, "policy/q_learning")
         self._last_decision_t = float("-inf")
         self._explorations = 0

@@ -211,6 +211,7 @@ class SweepRunner:
         )
         policy_obj = build_policy(policy, cfg, seed=seed)
         if policy == "q_learning":
+            policy_obj.greedy = True
             trained = Path(q_table_path or "results/q_table.json")
             if trained.exists():
                 policy_obj.load(str(trained))

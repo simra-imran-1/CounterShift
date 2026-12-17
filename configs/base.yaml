@@ -225,6 +225,7 @@ modeling:
     kind: "gnb"
     class_weight: "balanced"
     cv_folds: 5
+    var_smoothing: 0.05
   corpus:
     fights: 400
     fight_seconds: 45
@@ -267,9 +268,9 @@ policy:
     prior_strength: 4
     alpha: 0.25
     gamma: 0.50
-    epsilon_start: 0.30
+    epsilon_start: 0.50
     epsilon_min: 0.05
-    epsilon_decay: 0.85         # per fight
+    epsilon_decay: 0.97         # per fight
     warm_start: "rule_table"
     persist: "models/q_table.json"
 

@@ -85,3 +85,10 @@ def test_q_learning_updates_the_mode_that_remains_active():
     before = policy.table.q(PlayerStyle.AGGRESSIVE, 1, BossMode.CHASE)
     policy.observe(report)
     assert policy.table.q(PlayerStyle.AGGRESSIVE, 1, BossMode.CHASE) != before
+
+
+def test_greedy_q_learning_stays_greedy_after_reset():
+    policy = QLearningPolicy(PolicyConfig(), eps0=0.5, eps_min=0.05, eps_decay=0.97)
+    policy.greedy = True
+    policy.reset(7)
+    assert policy.epsilon == 0.0

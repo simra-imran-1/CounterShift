@@ -202,7 +202,7 @@ class AIController:
         if requested:
             self.last_decision = accepted
             self.last_mode = accepted.mode
-            if (
+            if not keep_current and (
                 accepted.player_style != PlayerStyle.UNKNOWN
                 and not accepted.exploratory
                 and not accepted.reason.startswith("reassert:")
@@ -210,7 +210,7 @@ class AIController:
                 self.last_switch_t = world.t
                 self.last_switch_toast = accepted.reason
             self._pending_action = accepted.mode
-            if accepted.player_style != PlayerStyle.UNKNOWN:
+            if not keep_current and accepted.player_style != PlayerStyle.UNKNOWN:
                 self.counter_decisions += 1
                 configured = self.cfg.get("policy.rule.counter_table", {}) if self.cfg else {}
                 expected = configured.get(accepted.player_style.value) if configured else None

@@ -1,36 +1,26 @@
 {
-  "accuracy": 0.36031175059952036,
-  "macro_f1": 0.5386271999281198,
+  "accuracy": 0.9979625369700953,
+  "macro_f1": 0.9983077161470062,
   "labels": [
     "aggressive",
     "defensive",
-    "hit_and_run",
-    "unknown"
+    "hit_and_run"
   ],
   "confusion_matrix": [
     [
-      168,
-      0,
-      0,
-      0
-    ],
-    [
-      0,
-      376,
+      2676,
       0,
       0
     ],
     [
       0,
-      525,
-      57,
-      0
+      5242,
+      12
     ],
     [
       0,
-      245,
-      297,
-      0
+      19,
+      7266
     ]
   ],
   "per_class": {
@@ -38,30 +28,24 @@
       "precision": 1.0,
       "recall": 1.0,
       "f1": 1.0,
-      "support": 168
+      "support": 2676
     },
     "defensive": {
-      "precision": 0.32809773123909247,
-      "recall": 1.0,
-      "f1": 0.4940867279894875,
-      "support": 376
+      "precision": 0.9963885192929101,
+      "recall": 0.9977160258850399,
+      "f1": 0.9970518307180218,
+      "support": 5254
     },
     "hit_and_run": {
-      "precision": 0.16101694915254236,
-      "recall": 0.0979381443298969,
-      "f1": 0.12179487179487179,
-      "support": 582
-    },
-    "unknown": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "f1": 0.0,
-      "support": 542
+      "precision": 0.998351195383347,
+      "recall": 0.997391901166781,
+      "f1": 0.9978713177229966,
+      "support": 7285
     }
   },
-  "hit_and_run_recall": 0.0979381443298969,
+  "hit_and_run_recall": 0.997391901166781,
   "coverage": 1.0,
-  "accuracy_on_covered": 0.36031175059952036,
+  "accuracy_on_covered": 0.9979625369700953,
   "classifier": "gnb",
   "features": [
     "avg_distance",
@@ -82,36 +66,36 @@
     "retreat_after_attack",
     "corner_frac"
   ],
-  "train_rows": 2772,
-  "test_rows": 1668,
+  "train_rows": 45653,
+  "test_rows": 15215,
   "grouped_folds": 5,
   "robustness": [
     {
       "noise": 0.0,
-      "macro_f1": 0.5386271999281198,
-      "accuracy": 0.36031175059952036,
-      "hit_and_run_recall": 0.0979381443298969,
+      "macro_f1": 0.9983077161470062,
+      "accuracy": 0.9979625369700953,
+      "hit_and_run_recall": 0.997391901166781,
+      "coverage": 1.0
+    },
+    {
+      "noise": 0.01,
+      "macro_f1": 0.997598935912567,
+      "accuracy": 0.9971081169898127,
+      "hit_and_run_recall": 0.9955616563715397,
       "coverage": 1.0
     },
     {
       "noise": 0.05,
-      "macro_f1": 0.12263535551206783,
-      "accuracy": 0.22541966426858515,
-      "hit_and_run_recall": 0.0,
-      "coverage": 1.0
-    },
-    {
-      "noise": 0.1,
-      "macro_f1": 0.12263535551206783,
-      "accuracy": 0.22541966426858515,
-      "hit_and_run_recall": 0.0,
+      "macro_f1": 0.9069922090337336,
+      "accuracy": 0.8850914667542994,
+      "hit_and_run_recall": 0.7611988103408831,
       "coverage": 1.0
     },
     {
       "noise": 0.2,
-      "macro_f1": 0.12263535551206783,
-      "accuracy": 0.22541966426858515,
-      "hit_and_run_recall": 0.0,
+      "macro_f1": 0.6138662728580774,
+      "accuracy": 0.5805674224997261,
+      "hit_and_run_recall": 0.20768702814001375,
       "coverage": 1.0
     }
   ]

@@ -30,5 +30,7 @@ rule-based, and Q-learning bosses. Corpus generation writes
 `results/win_rate.png`, `results/fight_duration.png`, `results/adaptation_speed.png`,
 and `results/q_table.json`.
 
+To demo the trained learner, copy `results/q_table.json` to `models/q_table.json`, then run with `--policy q_learning`.
+
 The simulation is pygame-free: `core`, `entities`, `combat`, `telemetry`, `modeling`,
 and `policy` can run in headless evaluation. Pygame is confined to `render/`.
