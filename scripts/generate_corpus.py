@@ -13,13 +13,13 @@ def main(argv=None) -> int:
     from countershift.modeling.dataset import CorpusBuilder, CORPUS_COLUMNS
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seeds", type=int, default=8)
+    parser.add_argument("--seeds", type=int, default=24)
     parser.add_argument("--config", default="configs/base.yaml")
     args = parser.parse_args(argv)
     cfg = Config.load(args.config)
     root = Path("results") / "corpus_fights"
     spec = SweepSpec(
-        policies=["static_chase", "static_ranged", "static_shield", "static_slam"],
+        policies=["static_chase", "static_ranged", "static_shield", "static_slam", "rule_based"],
         bots=["rusher", "kiter", "camper", "random"],
         seeds=list(range(args.seeds)),
         max_fight_seconds=float(cfg.get("evaluation.max_fight_seconds", 90.0)),

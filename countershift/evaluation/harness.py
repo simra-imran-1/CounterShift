@@ -38,6 +38,7 @@ import pandas as pd
 from countershift.core.config import Config
 from countershift.core.events import EventBus
 from countershift.core.rng import Rng
+from countershift.core.types import PlayerStyle
 from countershift.evaluation.metrics import summarize
 from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
@@ -75,6 +76,7 @@ class SweepSpec:
     difficulty: str = "medium"
     tier: str = "regular"
     classifier: str | None = None
+    q_table_path: str | None = None
 
     def cells(self) -> int:
         return len(self.policies) * len(self.bots) * len(self.seeds)
@@ -106,6 +108,7 @@ class SweepRunner:
                 self.spec.difficulty,
                 self.spec.tier,
                 self.spec.classifier,
+                self.spec.q_table_path,
             )
             for policy in self.spec.policies
             for bot in self.spec.bots
@@ -167,6 +170,7 @@ class SweepRunner:
         difficulty: str = "medium",
         tier: str = "regular",
         classifier: str | None = None,
+        q_table_path: str | None = None,
     ) -> dict:
         from countershift.core.config import Config, repo_root
 
@@ -207,10 +211,10 @@ class SweepRunner:
         )
         policy_obj = build_policy(policy, cfg, seed=seed)
         if policy == "q_learning":
-            trained = Path("results/q_table.json")
+            trained = Path(q_table_path or "results/q_table.json")
             if trained.exists():
                 policy_obj.load(str(trained))
-                policy_obj.epsilon = policy_obj.eps_min
+                policy_obj.epsilon = 0.0
         style_true = {"rusher": "aggressive", "kiter": "hit_and_run", "camper": "defensive"}.get(
             bot, ""
         )
@@ -281,6 +285,15 @@ class SweepRunner:
         ) - result.damage_taken / max(result.boss_max_hp, 1e-9)
         row["advantage_rate"] = row["advantage"] / max(result.duration, 1e-9)
         row["advantage_at_cap"] = row["advantage"]
+        row["adaptation_seconds"] = float("nan")
+        if bot == "shifter" and hasattr(player, "_switch_at"):
+            switch_at = float(player._switch_at)
+            matches = [
+                t for t, style in controller.style_transitions
+                if t >= switch_at and style == PlayerStyle.DEFENSIVE
+            ]
+            if matches:
+                row["adaptation_seconds"] = max(0.0, min(matches) - switch_at)
         row["time_to_50pct_boss_progress"] = (
             result.time_to_50pct_boss_progress
             if result.time_to_50pct_boss_progress is not None
@@ -323,10 +336,24 @@ def _run_cell_safe(cell: tuple) -> dict:
     """Pickle-safe worker wrapper that records failures as evidence rows."""
     if len(cell) == 7:  # compatibility for callers using the pre-difficulty worker tuple
         policy, bot, seed, max_seconds, config_path, save_logs, out_dir = cell
-        difficulty, tier = "medium", "regular"
+        difficulty, tier, classifier, q_table_path = "medium", "regular", None, None
     elif len(cell) == 9:
         policy, bot, seed, max_seconds, config_path, save_logs, out_dir, difficulty, tier = cell
-        classifier = None
+        classifier, q_table_path = None, None
+    elif len(cell) == 10:
+        (
+            policy,
+            bot,
+            seed,
+            max_seconds,
+            config_path,
+            save_logs,
+            out_dir,
+            difficulty,
+            tier,
+            classifier,
+        ) = cell
+        q_table_path = None
     else:
         (
             policy,
@@ -339,6 +366,7 @@ def _run_cell_safe(cell: tuple) -> dict:
             difficulty,
             tier,
             classifier,
+            q_table_path,
         ) = cell
     try:
         return SweepRunner._run_cell(
@@ -352,6 +380,7 @@ def _run_cell_safe(cell: tuple) -> dict:
             difficulty,
             tier,
             classifier,
+            q_table_path,
         )
     except Exception as exc:
         return {
@@ -472,4 +501,8 @@ class LearningCurveRunner:
                 policy_obj.save(str(target))
         if state_path is not None and policy_obj is not None and hasattr(policy_obj, "save"):
             policy_obj.save(str(state_path))
+        elif policy_obj is not None and hasattr(policy_obj, "save"):
+            persist = cfg.get("policy.qlearning.persist", "")
+            if persist:
+                policy_obj.save(str(persist))
         return pd.DataFrame(rows)

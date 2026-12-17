@@ -28,6 +28,7 @@ def main(argv=None) -> int:
     parser.add_argument("--classifier", choices=["auto", "rule", "gnb"], default=None)
     parser.add_argument("--tier", choices=["novice", "regular", "expert"], default="regular")
     parser.add_argument("--train-fights", type=int, default=60)
+    parser.add_argument("--q-table", default=None, help="trained Q-table to use when --train-fights is 0")
     args = parser.parse_args(argv)
     from countershift.core.config import Config
     from countershift.evaluation.harness import SweepRunner, SweepSpec
@@ -55,6 +56,10 @@ def main(argv=None) -> int:
 
     policies = cfg.get("evaluation.policies", None)
     bots = cfg.get("evaluation.bots", None)
+    q_table_path = args.q_table
+    if args.train_fights == 0 and not q_table_path:
+        policies = [policy for policy in (policies or []) if policy != "q_learning"]
+        print("Skipping q_learning: --train-fights 0 requires --q-table")
     spec = SweepSpec(
         policies=list(policies or []),
         bots=list(bots or []),
@@ -71,6 +76,7 @@ def main(argv=None) -> int:
         difficulty=difficulty,
         tier=args.tier,
         classifier=args.classifier,
+        q_table_path=q_table_path,
     )
     frame = SweepRunner(spec).run()
     print(summarize(frame).to_string(index=False))
@@ -80,7 +86,14 @@ def main(argv=None) -> int:
         print(aborted[[c for c in ("policy", "bot", "seed", "error") if c in aborted]])
         return 1
     if not args.no_figures:
-        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "results"))), training)
+        adaptation = SweepRunner(SweepSpec(
+            policies=["rule_based", "q_learning"], bots=["shifter"], seeds=list(range(25)),
+            workers=args.workers, max_fight_seconds=float(cfg.get("evaluation.max_fight_seconds_long", 150.0)),
+            save_logs=bool(cfg.get("evaluation.save_logs", True)), config_path=args.config,
+            out_dir=str(cfg.get("evaluation.out_dir", "results")), difficulty=difficulty,
+            tier=args.tier, classifier=args.classifier, q_table_path=q_table_path,
+        )).run()
+        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "results"))), training, adaptation)
     return 0
 
 

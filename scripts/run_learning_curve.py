@@ -23,11 +23,13 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default="medium")
     parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--state-path", default=None)
     args = parser.parse_args()
     from countershift.evaluation.harness import LearningCurveRunner
 
     frame = LearningCurveRunner().run(
-        args.policy, args.bot, args.fights, args.seed, difficulty=args.difficulty, fresh=args.fresh
+        args.policy, args.bot, args.fights, args.seed, difficulty=args.difficulty, fresh=args.fresh,
+        state_path=args.state_path
     )
     output = Path("results") / f"curve_{args.policy}_{args.bot}.csv"
     output.parent.mkdir(parents=True, exist_ok=True)

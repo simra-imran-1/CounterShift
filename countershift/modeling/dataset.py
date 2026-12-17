@@ -170,7 +170,14 @@ class CorpusBuilder:
 
     @staticmethod
     def training_view(df):
-        clean = df[~df.get("label_ambiguous", False)].copy()
+        # Unknown is the deliberate out-of-distribution bucket. It is useful
+        # in the corpus report, but is not one of the three trained classes.
+        clean = df[
+            ~df.get("label_ambiguous", False)
+            & df["style_label"].astype(str).isin(
+                ("aggressive", "defensive", "hit_and_run")
+            )
+        ].copy()
         # Older hand-built corpora and pre-1.2 artifacts do not contain the
         # intent features.  Missing values mean "no observed evidence" for
         # these bounded ratios, so zero-fill them at this compatibility seam.

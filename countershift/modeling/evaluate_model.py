@@ -36,7 +36,7 @@ def evaluate(
         precision_recall_fscore_support,
     )
 
-    labels = labels or ["aggressive", "defensive", "hit_and_run", "unknown"]
+    labels = labels or ["aggressive", "defensive", "hit_and_run"]
     yt, yp = np.asarray(y_true).astype(str), np.asarray(y_pred).astype(str)
     p, r, f, s = precision_recall_fscore_support(yt, yp, labels=labels, zero_division=0)
     result = {

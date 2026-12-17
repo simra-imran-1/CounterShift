@@ -208,6 +208,8 @@ modeling:
     human_aggressive_engage: 0.45
     human_aggressive_distance: 190
     human_hit_and_run_min_attack_rate: 0.25
+    human_passive_retreat_frac: 0.50
+    human_passive_distance: 200
   smoothing:
     kind: "kn"                  # kn | hmm
     k: 3                        # must win k of ...
@@ -262,9 +264,9 @@ policy:
     clip: [-20.0, 20.0]
 
   qlearning:
-    prior_strength: 1
+    prior_strength: 4
     alpha: 0.25
-    gamma: 0.90
+    gamma: 0.50
     epsilon_start: 0.30
     epsilon_min: 0.05
     epsilon_decay: 0.85         # per fight

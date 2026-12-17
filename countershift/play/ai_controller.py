@@ -60,6 +60,7 @@ class AIController:
         self.style_unknown_ticks = 0
         self.converged = False
         self.last_switch_t: float | None = None
+        self.style_transitions: list[tuple[float, PlayerStyle]] = []
         self.last_switch_toast: str = ""
         self.converge_time: float | None = None
         self.counter_matches = 0
@@ -67,12 +68,17 @@ class AIController:
         self.policy.reset(fight.seed)
 
     def _available(self) -> list[BossMode]:
-        return [
+        modes = [
             mode
             for mode in BossMode
-            if mode != self.fight.boss.mode
-            and self.fight.registry.can_enter(self.fight.boss, mode)[0]
+            if (mode != self.fight.boss.mode or getattr(self.policy, "name", "") == "q_learning")
+            and mode != BossMode.REPOSITION
+            and (
+                mode == self.fight.boss.mode
+                or self.fight.registry.can_enter(self.fight.boss, mode)[0]
+            )
         ]
+        return modes
 
     def _learner_values(self, style: PlayerStyle, available: list[BossMode]):
         """Return current-mode and best-alternative values when the policy exposes them."""
@@ -155,6 +161,7 @@ class AIController:
         elif style != self._interval_last_style:
             self._interval_style_changed = True
             self._interval_last_style = style
+            self.style_transitions.append((world.t, style))
         self.last_style, self.last_style_hold = style, hold_time
         if self.fight.is_over:
             if not self._terminal_sent:
@@ -184,7 +191,12 @@ class AIController:
         accepted = decision
         if accepted.exploratory:
             self._emit(EventKind.EXPLORATION, mode=accepted.mode.value, policy=accepted.policy_name)
-        requested = self.fight.request_mode(
+        keep_current = (
+            getattr(self.policy, "name", "") == "q_learning"
+            and accepted.mode == world.boss.mode
+            and world.boss.mode != BossMode.REPOSITION
+        )
+        requested = keep_current or self.fight.request_mode(
             accepted.mode, accepted.reason, windup_required=accepted.requires_windup
         )
         if requested:

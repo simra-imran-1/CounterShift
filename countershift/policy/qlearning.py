@@ -197,9 +197,7 @@ class QLearningPolicy:
     def reset(self, fight_seed: int) -> None:
         """Per-fight reset: keep Q values, recompute epsilon for this fight number."""
         self.fight_index += 1
-        self.epsilon = max(
-            self.eps_min, self.eps0 * (self.eps_decay ** max(0, self.fight_index - 1))
-        )
+        self.epsilon = max(self.eps_min, 0.5 * (0.97 ** max(0, self.fight_index - 1)))
         self.rng = Rng(fight_seed, "policy/q_learning")
         self._last_decision_t = float("-inf")
         self._explorations = 0
@@ -245,24 +243,10 @@ class QLearningPolicy:
             return Decision(target, 1.0, f"q: unknown -> {target.value}", style, self.name)
         effective_style = style
         bracket = self._bracket(world)
-        explore = self._explore_cooldown <= 0.0 and self.rng.chance(self.epsilon)
-        if (
-            explore
-            and self._explorations + 1
-            <= self.cfg.explore_cap_per_fight * (self._decisions + 1) + 1e-9
-        ):
-            best_value = max(
-                self.table.q(effective_style, bracket, candidate) for candidate in available
-            )
-            candidates = [
-                candidate
-                for candidate in available
-                if self.table.q(effective_style, bracket, candidate)
-                >= best_value - self.cfg.explore_floor
-            ]
-            mode = self.rng.choice(candidates)
+        explore = self.rng.chance(self.epsilon)
+        if explore:
+            mode = self.rng.choice(available)
         else:
-            explore = False
             mode, _ = self.table.best(effective_style, bracket, available)
         if (
             mode != world.boss.mode
@@ -271,7 +255,6 @@ class QLearningPolicy:
         ):
             return None
         self._decisions += 1
-        self._explore_cooldown = max(0.0, self._explore_cooldown - self.cfg.decision_interval)
         if explore:
             self._explorations += 1
         self._proposed_state = (effective_style, bracket, mode)
@@ -292,11 +275,11 @@ class QLearningPolicy:
 
     def observe(self, report: IntervalReport) -> None:
         """One TD update from the interval that just ended."""
-        if self._last_state is None:
+        mode = report.chosen_mode
+        style = report.player_style_guess
+        if style not in STYLE_BUCKETS or mode == BossMode.REPOSITION:
             return
-        style, bracket, mode = self._last_state
-        if report.player_style_guess == PlayerStyle.UNKNOWN:
-            return
+        bracket = report.boss_phase
         next_style = report.next_style if report.next_style in STYLE_BUCKETS else style
         reward = self._reward_smoother.update(report, self.cfg.weights)
         self.table.update(
@@ -312,10 +295,7 @@ class QLearningPolicy:
             clip=self.cfg.clip,
             available=report.available_actions,
         )
-        if reward > 0.2:
-            self._explore_cooldown = 10.0
-        if report.terminal or report.chosen_mode != mode:
-            self._last_state = None
+        self._last_state = (style, bracket, mode)
 
     def value_for(self, style, mode, world=None):
         bracket = self._bracket(world) if world is not None else 1

@@ -78,6 +78,8 @@ class HumanRobustClassifier:
 
     def predict(self, features: FeatureVector) -> StyleEstimate:
         estimate = self.learned.predict(features)
+        if not features.is_ready():
+            return estimate
         values = features.values
         attack_rate = float(values.get("attack_rate", 0.0))
         approach = float(values.get("approach_frac", 0.0))
@@ -91,7 +93,11 @@ class HumanRobustClassifier:
             # Human play is out-of-distribution for the bot-trained artifact.
             # Prefer the interpretable live signals for that one session type.
             if attack_rate < self.thresholds.get("human_hit_and_run_min_attack_rate", 0.25):
-                if distance >= self.thresholds.get("defensive_distance", 250.0):
+                retreat = float(values.get("retreat_frac", 0.0))
+                if (
+                    retreat >= self.thresholds.get("human_passive_retreat_frac", 0.5)
+                    or distance >= self.thresholds.get("human_passive_distance", 200.0)
+                ):
                     return StyleEstimate(
                         PlayerStyle.DEFENSIVE,
                         0.70,
@@ -126,16 +132,6 @@ class HumanRobustClassifier:
                     confidence,
                     {PlayerStyle.HIT_AND_RUN: confidence, PlayerStyle.UNKNOWN: 1.0 - confidence},
                     {**values, "human_hit_and_run_override": 1.0},
-                )
-            if (
-                distance >= self.thresholds.get("defensive_distance", 250.0)
-                and attack_rate < self.thresholds.get("defensive_attack_rate", 0.8)
-            ):
-                return StyleEstimate(
-                    PlayerStyle.DEFENSIVE,
-                    0.70,
-                    {PlayerStyle.DEFENSIVE: 0.70, PlayerStyle.UNKNOWN: 0.30},
-                    {**values, "human_defensive_override": 1.0},
                 )
         # Retreating movement alone is not hit-and-run.  That label requires
         # repeated attack attempts in the live window; otherwise a player who

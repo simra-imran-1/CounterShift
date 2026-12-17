@@ -36,10 +36,6 @@ def main() -> int:
     model = ClassifierFactory.build(
         args.classifier, cfg.with_overrides({"modeling.allow_unfitted": True})
     ).fit(features.to_numpy(), y)
-    Path("assets/models").mkdir(parents=True, exist_ok=True)
-    model.save("assets/models/style_classifier.joblib")
-    if hasattr(model, "normaliser"):
-        model.normaliser.save("assets/models/scaler.json")
     folds = (
         CorpusBuilder.group_kfold(train, min(5, max(2, train.fight_id.nunique())))
         if train.fight_id.nunique() >= 2
@@ -52,19 +48,39 @@ def main() -> int:
         ).style.value
         for row in values
     ]
-    report = evaluate(test.style_label.to_numpy(), predictions) if len(test) else {}
+    test_clean = test[
+        (~test.get("label_ambiguous", False))
+        & test["style_label"].astype(str).isin(("aggressive", "defensive", "hit_and_run"))
+    ].copy()
+    values = test_clean[list(FEATURE_NAMES)].to_numpy(dtype=float)
+    predictions = [
+        model.predict(
+            FeatureVector(dict(zip(FEATURE_NAMES, row, strict=False)), 0.0, 1.0, 20)
+        ).style.value
+        for row in values
+    ]
+    report = evaluate(test_clean.style_label.to_numpy(), predictions) if len(test_clean) else {}
     report["classifier"] = args.classifier
     report["features"] = list(FEATURE_NAMES)
     report["train_rows"] = len(features)
-    report["test_rows"] = len(test)
+    report["test_rows"] = len(test_clean)
     report["grouped_folds"] = len(folds)
     Path("reports").mkdir(exist_ok=True)
-    if len(test):
-        robustness = robustness_curve(model, test, [0.0, 0.05, 0.10, 0.20], seed=0)
+    if len(test_clean):
+        robustness = robustness_curve(model, test_clean, [0.0, 0.05, 0.10, 0.20], seed=0)
         robustness.to_csv("reports/classifier_robustness.csv", index=False)
         report["robustness"] = robustness.to_dict(orient="records")
     Path("reports/classifier_eval.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
+    recalls = [report.get("per_class", {}).get(label, {}).get("recall", 0.0)
+               for label in ("aggressive", "defensive", "hit_and_run")]
+    if report.get("accuracy", 0.0) < 0.90 or any(recall < 0.85 for recall in recalls):
+        print("classifier validation failed; existing model artifacts were preserved", file=sys.stderr)
+        return 1
+    Path("assets/models").mkdir(parents=True, exist_ok=True)
+    model.save("assets/models/style_classifier.joblib")
+    if hasattr(model, "normaliser"):
+        model.normaliser.save("assets/models/scaler.json")
     return 0
 
 
