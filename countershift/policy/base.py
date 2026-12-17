@@ -1,7 +1,7 @@
 """The adaptation layer's interface: state in -> boss mode out, plus reward feedback.
 
 WHY THIS EXISTS
-    Three interchangeable brains (rule table, bandit, Q-learning) must be swappable at
+    Three interchangeable brains (static, rule table, Q-learning) must be swappable at
     the press of a config flag and must produce the *same* kind of output so the boss,
     HUD, logging and evaluation never branch on which one is running. That is this file.
 
@@ -34,7 +34,6 @@ EXPLORATION BUDGET
     Exploration is capped per fight (e.g. <= 25% of decisions) so a demo fight never
     devolves into the boss randomly flailing. When the cap is hit, behave greedily.
 
-STATUS: STUB — interface agreed, bodies pending.
 """
 
 from __future__ import annotations
@@ -78,11 +77,12 @@ class IntervalReport:
         kind = str(weights.get("kind", "legacy"))
         hit = float(weights.get("hit", 1.0))
         taken = float(weights.get("taken", 1.0))
-        style_miss_weight = float(weights.get("style_miss", 0.5))
-        switch_weight = float(weights.get("switch", 0.2))
+        scale = float(weights.get("scale", 20.0))
+        style_miss_weight = float(weights.get("style_miss", 0.0))
+        switch_weight = float(weights.get("switch", 0.05))
         win_weight = float(weights.get("win", 10.0))
         timeout_weight = float(weights.get("timeout", -5.0))
-        no_progress_weight = float(weights.get("no_progress", -0.25))
+        no_progress_weight = float(weights.get("no_progress", 0.0))
         damage_mode = self.chosen_mode in {
             BossMode.CHASE,
             BossMode.RANGED,
@@ -97,8 +97,7 @@ class IntervalReport:
         else:
             dealt, received = self.damage_dealt, self.damage_taken
         reward = (
-            hit * dealt
-            - taken * received
+            scale * (hit * dealt - taken * received)
             - style_miss_weight * float(style_miss)
             - switch_weight * switch_penalty
             + (win_weight if self.fight_won else 0.0)
@@ -144,9 +143,11 @@ class PolicyConfig:
         default_factory=lambda: {
             "hit": 1.0,
             "taken": 1.0,
-            "style_miss": 0.5,
-            "switch": 0.2,
+            "style_miss": 0.0,
+            "switch": 0.05,
             "win": 10.0,
+            "scale": 20.0,
+            "no_progress": 0.0,
         }
     )
     counter_table: dict[str, str] = field(default_factory=dict)
@@ -177,18 +178,19 @@ class PolicyConfig:
                 "kind": str(get("policy.reward.kind", "advantage")),
                 "hit": float(get("policy.reward.hit", get("reward.hit", 1.0))),
                 "taken": float(get("policy.reward.taken", get("reward.taken", 1.0))),
-                "style_miss": float(get("policy.reward.style_miss", get("reward.style_miss", 0.5))),
-                "switch": float(get("policy.reward.switch", get("reward.switch", 0.2))),
+                "style_miss": float(get("policy.reward.style_miss", get("reward.style_miss", 0.0))),
+                "switch": float(get("policy.reward.switch", get("reward.switch", 0.05))),
                 "win": float(get("policy.reward.win", get("reward.win", 10.0))),
+                "scale": float(get("policy.reward.scale", get("reward.scale", 20.0))),
                 "timeout": float(get("policy.reward.timeout", get("reward.timeout", -5.0))),
                 "no_progress": float(
-                    get("policy.reward.no_progress", get("reward.no_progress", -0.25))
+                    get("policy.reward.no_progress", get("reward.no_progress", 0.0))
                 ),
             },
             counter_table=dict(get("policy.rule.counter_table", {}) or {}),
             reward_kind=str(get("policy.reward.kind", "advantage")),
             prior_strength=float(
-                get("policy.bandit.prior_strength", get("policy.qlearning.prior_strength", 5.0))
+                get("policy.qlearning.prior_strength", 1.0)
             ),
             hold_margin=float(get("policy.hold_margin", 0.05)),
             max_hold=float(get("policy.max_hold", 20.0)),

@@ -10,7 +10,7 @@ WHY THIS EXISTS
 
     Separation of concerns: ``window.py`` knows statistics, this file knows game events.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented telemetry tracker.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from countershift.telemetry.window import FeatureExtractor, Sample, SlidingWindo
 class BehaviorTracker:
     """Subscribes to events, samples the world, exposes ready FeatureVectors.
 
-    TODO(build):
+    Responsibilities:
         * ``__init__(bus, sample_hz, window_seconds)`` -> subscribe to the event kinds
           below and build ``SlidingWindow`` + ``FeatureExtractor``.
         * ``on_event(ev)`` -> increment the pending counters for this sample period:

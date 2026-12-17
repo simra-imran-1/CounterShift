@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
     The proposal calls for a "guaranteed working adaptive boss" before any learning.
-    This is it. It is also the control condition: if the bandit cannot beat this table
+    This is it. It is also the control condition: if learning cannot beat this table
     in headless evaluation, the learning is not helping and that is a finding worth
     reporting (and a much better report than a broken one).
 
@@ -53,7 +53,7 @@ FALLBACKS: dict[PlayerStyle, tuple[BossMode, ...]] = {
 class RulePolicy:
     """Deterministic counter-table policy. Explainable, debuggable, always on.
 
-    TODO(build):
+    Policy behavior:
         * respect decision_interval + Boss.can_switch
         * skip decisions while the detected style is younger than min_style_hold
         * emit a Decision with reason="rule: AGGRESSIVE -> SHIELD (primary)"

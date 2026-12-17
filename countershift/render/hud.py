@@ -240,7 +240,7 @@ class Hud:
         # plain-language hint, centred under the boss bar: the teaching layer.
         # It must never contradict the big callout, so vulnerability wins.
         if snap.boss.is_vulnerable:
-            hint = "NOW — its guard is down and it takes double damage"
+            hint = "NOW — its shield is down and it takes double damage"
         else:
             hint = MODE_HINTS.get(mode, "")
         if hint and self.cfg.show_hints:

@@ -21,7 +21,7 @@ IMPLEMENTATION NOTES
       ordered) so pandas reads it without schema hints.
     * Never write partial files: write to ``.tmp`` then rename on close.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented CSV fight logger.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from countershift.telemetry.features import FeatureVector
 class FightLogger:
     """Appends one fight's events/samples/outcome to a directory.
 
-    TODO(build):
+    Responsibilities:
         * ``__init__(out_dir, fight_id, manifest)`` -> create dirs, open writers
         * ``log_event(ev)``, ``log_features(fv, boss_mode, style)``
         * ``close(outcome)`` -> flush, rename .tmp files, write outcome.json
@@ -149,7 +149,7 @@ class FightLogger:
 class SweepIndex:
     """Running index for a multi-fight evaluation sweep.
 
-    TODO(build):
+    Finalization:
         * ``add(fight_id, row: dict)``
         * ``flush()`` -> index.csv
         * ``summary()`` -> groupby(policy, bot) aggregates: win rate, mean duration,

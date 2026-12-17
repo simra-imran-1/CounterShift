@@ -11,7 +11,7 @@ WHY THIS EXISTS
 
     These produce the report figures, so the plotting functions live here too.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented model evaluation helpers.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def evaluate(
 ) -> dict:
     """Return accuracy, macro-F1, per-class precision/recall, confusion matrix.
 
-    TODO(build): sklearn.metrics; log the whole dict as JSON alongside the model.
+    Uses sklearn metrics and returns a JSON-serializable report.
     """
     from sklearn.metrics import (
         accuracy_score,
@@ -121,7 +121,7 @@ def robustness_curve(
 ) -> pd.DataFrame:
     """Accuracy vs. injected feature noise / reaction delay.
 
-    TODO(build): jitter distance & rates by sigma, re-predict, report the decay curve.
+    Adds feature noise, re-predicts, and reports the decay curve.
     A model that only works on perfectly-played bots will fail on a human; this plot
     is the honest answer to "will it work live?".
     """

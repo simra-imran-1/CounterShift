@@ -10,7 +10,9 @@ and area slam.
 ```bash
 pip install -r requirements.txt
 python scripts/run_game.py
-python scripts/run_eval.py --seeds 100
+python scripts/generate_corpus.py
+python scripts/train_classifier.py
+python scripts/run_eval.py --seeds 25 --train-fights 60
 pytest
 ```
 
@@ -22,7 +24,11 @@ The classifier starts with interpretable threshold rules and can use one Gaussia
 Bayes model trained on scripted-bot windows. The rule policy is the static counter-table
 baseline. Q-learning uses a 3-by-3 table (style by boss-health bracket), epsilon-greedy
 actions, and persists its table between fights. Headless evaluation compares static,
-rule-based, and Q-learning bosses and writes CSV/PNG results to `results/`.
+rule-based, and Q-learning bosses. Corpus generation writes
+`assets/data/corpus_v1.2.0.csv`; classifier training writes `assets/models/` and
+`reports/classifier_eval.json`; evaluation writes `results/summary.csv`,
+`results/win_rate.png`, `results/fight_duration.png`, `results/adaptation_speed.png`,
+and `results/q_table.json`.
 
 The simulation is pygame-free: `core`, `entities`, `combat`, `telemetry`, `modeling`,
 and `policy` can run in headless evaluation. Pygame is confined to `render/`.

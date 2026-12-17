@@ -418,7 +418,6 @@ class App:
             "policy": self.fight.policy,
             "reason": decision.reason if decision else "observing",
             "features": self.observation.last_features.values,
-            "guard": {},
             "switch_t": self.ai_controller.last_switch_t if self.ai_controller else None,
             "switch_reason": self.ai_controller.last_switch_toast if self.ai_controller else "",
             "learner": (
@@ -439,7 +438,7 @@ class App:
 
         if self.debug_policy:
             self.hud.watermark(
-                self.logical, "modes cycle on a timer — the adaptation policy is not built yet"
+                self.logical, "debug mode cycle"
             )
 
         if self.screen.get_size() != (METRICS.logical_w, METRICS.logical_h):

@@ -85,7 +85,7 @@ player:
   radius: 14
   attack:
     range: 56                 # slightly longer than boss radius + player radius
-    arc_deg: 120              # was 90 — a 90 deg wedge made near-misses feel like whiffs
+    arc_deg: 120              # a 90 deg wedge made near-misses feel like whiffs
     auto_face_deg: 60         # if the boss is within this cone of your aim, the swing
                               # turns to face it. Aiming at the boss should never miss.
     damage: 18                # first-pass balance: see note at the top of `boss`
@@ -131,7 +131,7 @@ boss:
     preferred_range: 320
     range_band_px: 60           # ± band where it strafes instead of kiting
     projectile_speed: 340
-    projectile_damage: 11
+    projectile_damage: 8
     projectile_radius: 7
     volley_count: 3
     volley_spread_deg: 14
@@ -146,8 +146,8 @@ boss:
     hold: 1.30
     drop_vulnerable: 0.55
     counter_window: 0.45
-    counter_damage: 30
-    reflect_damage_mult: 0.35   # blocked rush damage reflected to the attacker
+    counter_damage: 40
+    reflect_damage_mult: 0.55   # blocked rush damage reflected to the attacker
     break_threshold: 45         # blocked damage that breaks the shield early
 
   slam:
@@ -236,7 +236,7 @@ modeling:
 # -----------------------------------------------------------------------------
 policy:
   kind: "rule_based"            # static_chase|static_ranged|static_shield|static_slam
-                                # rule_based|bandit_ucb|bandit_eps|q_learning
+                                # rule_based|q_learning
   decision_interval: 1.0        # proposal says 1-2 s; 1.0 for adaptive policies
   explore_cap_per_fight: 0.25
   min_style_hold: 0.80
@@ -253,23 +253,16 @@ policy:
     kind: "advantage"            # normalized progress differential | legacy damage
     hit: 1.0                    # per hp dealt to the player
     taken: 1.0                  # per hp taken from the boss (subtracted)
-    style_miss: 0.5             # chosen mode failed to pressure the detected style
-    switch: 0.2                 # cost of changing mode
+    scale: 20.0                # normalized damage differential multiplier
+    style_miss: 0.0             # disabled; damage is the learning signal
+    switch: 0.05                # small readability cost for changing mode
     win: 10.0
     timeout: -5.0
-    no_progress: -0.25
+    no_progress: 0.0
     clip: [-20.0, 20.0]
 
-  bandit:
-    algorithm: "ucb1"           # ucb1 | epsilon_greedy
-    c: 1.2                      # UCB exploration coefficient
-    epsilon: 0.15
-    prior: "rule_table"         # cold-start from the counter table
-    prior_strength: 5
-    persist: "models/bandit.json"
-
   qlearning:
-    prior_strength: 5
+    prior_strength: 1
     alpha: 0.25
     gamma: 0.90
     epsilon_start: 0.30
@@ -278,15 +271,6 @@ policy:
     warm_start: "rule_table"
     persist: "models/q_table.json"
 
-  guard:
-    min_dwell_seconds: 0.90
-    min_style_hold_seconds: 0.80
-    max_same_mode_streak: 3
-    forbid_switch_during_telegraph: true
-    damage_mode_windup_required: true
-    max_switches_per_10s: 4
-    max_mode_time_frac:
-      shield: 0.35
 
 # -----------------------------------------------------------------------------
 # Bots — the test subjects. Ground truth for the corpus.
@@ -328,13 +312,14 @@ evaluation:
   seeds: 20
   workers: 1
   save_logs: true
-  policies: [static_chase, rule_based, q_learning]
-  bots: [rusher, kiter, camper, random, blended, noisy_human]
+  policies: [static_chase, static_ranged, static_shield, static_slam,
+             rule_based, q_learning]
+  bots: [rusher, kiter, camper, random]
+  out_dir: results
+  figure_dir: results
   learning_curve:
     fights: 30
     checkpoint_every: 5
-  out_dir: "data/sweeps"
-  figure_dir: "reports/figures"
 
 # -----------------------------------------------------------------------------
 # Feel — the numbers that make it pleasant, kept apart from balance

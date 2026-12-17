@@ -19,7 +19,7 @@ IMPLEMENTATION NOTES
     * Store columns in parallel arrays (array('d')) to avoid per-sample object churn.
     * ``since(duration)`` must return a view, not a copy, on the hot path.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented sliding time window.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class Sample:
 class SlidingWindow:
     """Bounded ring buffer of ``Sample`` at a fixed rate.
 
-    TODO(build):
+    Implementation details:
         * ``push(sample)`` — overwrite oldest when full
         * ``__len__``, ``clear()``
         * ``duration`` — actual covered time (shrinks during warm-up)
@@ -97,7 +97,7 @@ class SlidingWindow:
 class FeatureExtractor:
     """Turns a ``SlidingWindow`` into a ``FeatureVector``.
 
-    TODO(build) — each feature is a small, independently testable function:
+    Each feature is a small, independently testable function:
         avg_distance           = mean(s.distance)
         attack_rate            = sum(s.attack_count) / window_duration
         dodge_rate             = sum(s.dodge_count) / window_duration

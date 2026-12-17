@@ -23,7 +23,7 @@ SPLIT POLICY
     Split by FIGHT, not by window. Windows from the same fight are heavily correlated;
     splitting them leaks and produces a fake 99% accuracy.
 
-STATUS: STUB — body pending (needs the simulation to exist).
+STATUS: implemented corpus builder.
 """
 
 from __future__ import annotations
@@ -70,7 +70,6 @@ class CorpusSpec:
         "static_shield",
         "static_slam",
         "adaptive_rule",
-        "adaptive_bandit",
         "q_learning",
     )
     jitter: bool = True
@@ -83,7 +82,7 @@ class CorpusSpec:
 class CorpusBuilder:
     """Generate labelled windows by running the simulation headlessly.
 
-    TODO(build):
+    Corpus operations:
         * ``build(spec) -> pd.DataFrame`` one row per window with ground-truth columns:
             fight_id, seed, archetype, style_label, boss_policy, t_window,
             <FEATURE_NAMES...>, and *not* the outcome (no leakage).

@@ -2,10 +2,7 @@
 
     python scripts/train_classifier.py --classifier gnb
 
-Outputs: models/style_classifier.joblib, models/scaler.json, reports/classifier_eval.json
-Refuses to overwrite an artifact whose feature_schema differs from the current config.
-
-TODO(build): load corpus -> Normaliser.fit -> ClassifierFactory -> CV eval -> Store.save.
+Outputs: assets/models/style_classifier.joblib, assets/models/scaler.json, reports/classifier_eval.json
 """
 
 from __future__ import annotations
@@ -27,7 +24,7 @@ def main() -> int:
     from countershift.telemetry.features import FEATURE_NAMES, FeatureVector
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--classifier", default="gnb", choices=["gnb", "rf", "kmeans", "rule"])
+    parser.add_argument("--classifier", default="gnb", choices=["gnb"])
     parser.add_argument("--corpus", default="assets/data/corpus_v1.2.0.csv")
     parser.add_argument("--config", default="base")
     parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default=None)
@@ -39,10 +36,10 @@ def main() -> int:
     model = ClassifierFactory.build(
         args.classifier, cfg.with_overrides({"modeling.allow_unfitted": True})
     ).fit(features.to_numpy(), y)
-    Path("models").mkdir(exist_ok=True)
-    model.save("models/style_classifier.joblib")
+    Path("assets/models").mkdir(parents=True, exist_ok=True)
+    model.save("assets/models/style_classifier.joblib")
     if hasattr(model, "normaliser"):
-        model.normaliser.save("models/scaler.json")
+        model.normaliser.save("assets/models/scaler.json")
     folds = (
         CorpusBuilder.group_kfold(train, min(5, max(2, train.fight_id.nunique())))
         if train.fight_id.nunique() >= 2

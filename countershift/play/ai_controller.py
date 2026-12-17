@@ -31,7 +31,7 @@ class FakeStyleSource:
 
 
 class AIController:
-    """Owns policy cadence, guard decisions, and interval feedback."""
+    """Owns policy cadence and interval feedback."""
 
     def __init__(
         self, fight, policy: Policy, style_source: StyleSource, cfg=None

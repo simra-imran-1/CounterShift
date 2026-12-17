@@ -38,7 +38,7 @@ EXPLORATION
 WARM START
     Q-table can be pre-seeded from the rule table (each rule's mode gets a small
     positive value). This guarantees the first fight is not gibberish while still
-    leaving room for learning. Same philosophical choice as the bandit prior.
+    leaving room for learning while keeping the first fight readable.
 
 The table and update rule are self-contained so they can be tested with scripted
 styles before the live telemetry/classifier pipeline is available.
@@ -66,7 +66,7 @@ BRACKETS: tuple[int, ...] = (1, 2, 3)  # phase 1/2/3 (see Boss.phase)
 class QTable:
     """The 3 x 3 x 4 table + its update rule. Deliberately a plain nested dict.
 
-    TODO(build):
+    Table operations:
         * ``q(style, bracket, mode) -> float`` with default 0.0
         * ``update(...)`` — one TD step, clipped
         * ``best(style, bracket, available) -> (mode, value)`` respecting cooldowns
@@ -292,10 +292,9 @@ class QLearningPolicy:
 
     def observe(self, report: IntervalReport) -> None:
         """One TD update from the interval that just ended."""
-        if self._last_state is None or report.accepted_action is None:
+        if self._last_state is None:
             return
         style, bracket, mode = self._last_state
-        self._last_state = None
         if report.player_style_guess == PlayerStyle.UNKNOWN:
             return
         next_style = report.next_style if report.next_style in STYLE_BUCKETS else style
@@ -315,6 +314,8 @@ class QLearningPolicy:
         )
         if reward > 0.2:
             self._explore_cooldown = 10.0
+        if report.terminal or report.chosen_mode != mode:
+            self._last_state = None
 
     def value_for(self, style, mode, world=None):
         bracket = self._bracket(world) if world is not None else 1
@@ -326,6 +327,7 @@ class QLearningPolicy:
             "fight_index": self.fight_index,
             "table": self.table.to_json(),
             "explorations": self._explorations,
+            "decisions": self._decisions,
         }
 
     def save(self, path: str) -> None:

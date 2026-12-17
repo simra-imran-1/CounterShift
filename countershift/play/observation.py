@@ -75,7 +75,7 @@ class Observation:
         """Return ``(style, stable_hold_seconds, features)`` for the controller.
 
         Confidence remains available as ``self.confidence`` for HUD and telemetry;
-        the positional value consumed by the guard is the stable style age.
+        the positional value is the stable style age used by the policy cadence.
         """
         return self.style, self.hold_time, self.last_features
 

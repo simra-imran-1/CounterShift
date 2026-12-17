@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
     Three things span fights and must not live inside ``Fight``:
-      * the learning memory (Q-table / bandit table) and its epsilon schedule,
+      * the Q-table and its epsilon schedule,
       * the save/load of that memory between sessions,
       * the "campaign" view a demo needs: fight N of M, cumulative stats, a screen
         between fights showing what the boss learned.
@@ -15,7 +15,6 @@ DEMO MODE ("the 20-fight campaign")
     a ``Session`` with ``policy_kind=q_learning``, ``persist=True``, bot held fixed.
     Everything needed for that plot comes from ``Session.history``.
 
-STATUS: STUB — interface agreed, bodies pending.
 """
 
 from __future__ import annotations
@@ -53,7 +52,7 @@ class SessionConfig:
 class Session:
     """Runs fights, accumulates history, persists learned state.
 
-    TODO(build):
+    Session operations:
         * ``__init__(cfg: SessionConfig, game_cfg: Config)`` -> build policy, logger,
           and (if persist) load learned state read-only for the demo path
         * ``run()`` -> iterate fights, seeding each deterministically (seed + i),

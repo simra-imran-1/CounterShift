@@ -12,7 +12,7 @@ CONVENTIONS
       later says otherwise, swap in a small dataclass with __slots__.
     * Enums are ``str, Enum`` so they serialise to JSON and CSV without conversion.
 
-STATUS: STUB — shapes agreed, bodies pending.
+STATUS: implemented shared types.
 """
 
 from __future__ import annotations
@@ -144,6 +144,6 @@ class Decision:
     confidence: float  # 0..1, shown in the debug HUD
     reason: str  # human-readable, shown in HUD + logs
     player_style: PlayerStyle  # what it believed when it decided
-    policy_name: str  # "rule_based" | "bandit_ucb" | "q_learning" ...
+    policy_name: str  # "rule_based" | "q_learning" ...
     exploratory: bool = False
     requires_windup: bool = True

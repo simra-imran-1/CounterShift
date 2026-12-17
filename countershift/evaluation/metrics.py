@@ -239,7 +239,6 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
         "mean_duration",
         "damage_ratio",
         "mode_entropy",
-        "guard_blocks",
         "converge_time",
         "style_acc",
         "style_unknown_frac",
@@ -284,9 +283,6 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
                 "damage_ratio": damage_ratio(group),
                 "mode_entropy": float(group["mode_entropy"].mean())
                 if "mode_entropy" in group
-                else 0.0,
-                "guard_blocks": float(group["guard_blocks"].mean())
-                if "guard_blocks" in group
                 else 0.0,
                 "converge_time": float(group["converge_time"].dropna().mean())
                 if "converge_time" in group and group["converge_time"].notna().any()

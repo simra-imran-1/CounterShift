@@ -2,7 +2,7 @@
 
 A 2D top-down arena fight (Pygame) in which a boss observes how you play, labels your
 fighting style in real time, and picks the counter-strategy that best punishes it —
-using rules, a multi-armed bandit, or tabular Q-learning. Built as a CS-272 AI project.
+using rules or tabular Q-learning. Built as a CS-272 AI project.
 
 Architecture at a glance
     core/         config, clock, rng, events, arena, shared types

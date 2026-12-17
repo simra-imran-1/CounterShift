@@ -5,7 +5,7 @@ WHY THIS EXISTS
     spawn logic across the scene code is how you accidentally give the adaptive boss an
     easier initial spawn than the static one. One function builds a fight, period.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented fight factory.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ class SpawnConfig:
 class FightFactory:
     """Builds a fully wired fight (arena, player, boss, projectile pool, bus).
 
-    TODO(build):
+    Construction details:
         * ``build(cfg, rng, controller_kind, policy_kind) -> Fight``
         * deterministic given (cfg, rng, controller_kind, policy_kind)
         * returns the concrete ``countershift.play.fight.Fight``

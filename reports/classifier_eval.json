@@ -1,0 +1,118 @@
+{
+  "accuracy": 0.36031175059952036,
+  "macro_f1": 0.5386271999281198,
+  "labels": [
+    "aggressive",
+    "defensive",
+    "hit_and_run",
+    "unknown"
+  ],
+  "confusion_matrix": [
+    [
+      168,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      376,
+      0,
+      0
+    ],
+    [
+      0,
+      525,
+      57,
+      0
+    ],
+    [
+      0,
+      245,
+      297,
+      0
+    ]
+  ],
+  "per_class": {
+    "aggressive": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 168
+    },
+    "defensive": {
+      "precision": 0.32809773123909247,
+      "recall": 1.0,
+      "f1": 0.4940867279894875,
+      "support": 376
+    },
+    "hit_and_run": {
+      "precision": 0.16101694915254236,
+      "recall": 0.0979381443298969,
+      "f1": 0.12179487179487179,
+      "support": 582
+    },
+    "unknown": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 542
+    }
+  },
+  "hit_and_run_recall": 0.0979381443298969,
+  "coverage": 1.0,
+  "accuracy_on_covered": 0.36031175059952036,
+  "classifier": "gnb",
+  "features": [
+    "avg_distance",
+    "attack_rate",
+    "dodge_rate",
+    "idle_ratio",
+    "closing_speed",
+    "range_volatility",
+    "attack_after_telegraph_rate",
+    "dodge_on_telegraph_ratio",
+    "damage_taken_rate",
+    "hit_and_run_index",
+    "approach_frac",
+    "retreat_frac",
+    "engage_frac",
+    "attacks_per_approach",
+    "punish_attack_ratio",
+    "retreat_after_attack",
+    "corner_frac"
+  ],
+  "train_rows": 2772,
+  "test_rows": 1668,
+  "grouped_folds": 5,
+  "robustness": [
+    {
+      "noise": 0.0,
+      "macro_f1": 0.5386271999281198,
+      "accuracy": 0.36031175059952036,
+      "hit_and_run_recall": 0.0979381443298969,
+      "coverage": 1.0
+    },
+    {
+      "noise": 0.05,
+      "macro_f1": 0.12263535551206783,
+      "accuracy": 0.22541966426858515,
+      "hit_and_run_recall": 0.0,
+      "coverage": 1.0
+    },
+    {
+      "noise": 0.1,
+      "macro_f1": 0.12263535551206783,
+      "accuracy": 0.22541966426858515,
+      "hit_and_run_recall": 0.0,
+      "coverage": 1.0
+    },
+    {
+      "noise": 0.2,
+      "macro_f1": 0.12263535551206783,
+      "accuracy": 0.22541966426858515,
+      "hit_and_run_recall": 0.0,
+      "coverage": 1.0
+    }
+  ]
+}

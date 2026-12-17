@@ -32,7 +32,7 @@ CALIBRATION
     ``predict_proba``, wrap it (e.g. softmax over distance-to-centroid) and check
     reliability with a calibration curve. The HUD shows confidence — it should be honest.
 
-STATUS: STUB — interface agreed, bodies pending.
+STATUS: implemented threshold and Naive Bayes classifiers.
 """
 
 from __future__ import annotations
@@ -91,6 +91,13 @@ class HumanRobustClassifier:
             # Human play is out-of-distribution for the bot-trained artifact.
             # Prefer the interpretable live signals for that one session type.
             if attack_rate < self.thresholds.get("human_hit_and_run_min_attack_rate", 0.25):
+                if distance >= self.thresholds.get("defensive_distance", 250.0):
+                    return StyleEstimate(
+                        PlayerStyle.DEFENSIVE,
+                        0.70,
+                        {PlayerStyle.DEFENSIVE: 0.70, PlayerStyle.UNKNOWN: 0.30},
+                        {**values, "human_passive_defensive_override": 1.0},
+                    )
                 return StyleEstimate(
                     PlayerStyle.UNKNOWN,
                     0.0,
@@ -202,7 +209,7 @@ class StyleClassifier(Protocol):
 class RuleClassifier:
     """Explainable thresholds on the normalised feature vector.
 
-    TODO(build) — sketch of the intended decision (tune on bot corpus):
+    Decision rule:
         melee_pressure = attack_rate high AND avg_distance low
         if melee_pressure and hit_and_run_index < 0.35:      -> AGGRESSIVE
         elif avg_distance > 0.6 * arena_diag and attack_rate < 0.4: -> DEFENSIVE
@@ -309,7 +316,7 @@ class KMeansClusterClassifier:
     """Cluster windows, then *name* the clusters using the rule classifier or the
     dominant bot label inside each cluster.
 
-    TODO(build):
+    Clustering details:
         * fit k-means (k=3 for the proposal's three styles; try k=4..6 and report
           silhouette — the "we discovered 5 styles" plot is a strong report figure).
         * label each centroid by majority vote of the bot archetype in that cluster.
@@ -386,7 +393,7 @@ class KMeansClusterClassifier:
 class SupervisedClassifier:
     """GaussianNB (proposal mentions Naive Bayes) or RandomForest, wrapped uniformly.
 
-    TODO(build):
+    Training details:
         * ``kind: "gnb" | "rf"`` switching on config; both yield predict_proba.
         * class_weight balanced + stratified k-fold CV; report macro-F1 AND per-class
           recall, plus the confusion matrix (report figure).
@@ -470,7 +477,7 @@ class SupervisedClassifier:
 class SmoothedStyleEstimator:
     """Temporal smoothing + hysteresis over any StyleClassifier.
 
-    TODO(build):
+    Smoothing details:
         * keep a deque of the last N estimates (default N=5)
         * switch the *reported* style only when the candidate wins K of N (K=3)
           AND mean confidence > floor (0.55)

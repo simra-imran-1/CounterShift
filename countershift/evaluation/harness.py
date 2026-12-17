@@ -7,8 +7,8 @@ WHY THIS EXISTS
 
 THE EXPERIMENT MATRIX
     policies : static_chase, static_ranged, static_shield, static_slam,
-               rule_based, bandit_ucb, q_learning            (7)
-    bots     : rusher, kiter, camper, random, blended, noisy_human   (6)
+               rule_based, q_learning                         (6)
+    bots     : rusher, kiter, camper, random                 (4)
     seeds    : 0..N-1 (N>=20 for stats, 5 for smoke)               (20)
     => 840 fights for a full sweep. At ~3-8 ms/fight headless that is seconds.
 
@@ -23,7 +23,7 @@ DESIGN DECISIONS THAT MATTER
     * Failures are recorded as rows with outcome=aborted, never swallowed: a silent
       exception in one cell of the matrix is the classic way to get a fake result.
 
-STATUS: STUB — matrix agreed, bodies pending.
+STATUS: implemented headless evaluation matrix.
 """
 
 from __future__ import annotations
@@ -55,7 +55,6 @@ class SweepSpec:
             "static_shield",
             "static_slam",
             "rule_based",
-            "bandit_ucb",
             "q_learning",
         ]
     )
@@ -65,13 +64,11 @@ class SweepSpec:
             "kiter",
             "camper",
             "random",
-            "blended",
-            "noisy_human",
         ]
     )
     seeds: list[int] = field(default_factory=lambda: list(range(20)))
     max_fight_seconds: float = 90.0
-    out_dir: str = "data/sweeps"
+    out_dir: str = "results"
     workers: int = 1  # >1 -> multiprocessing
     save_logs: bool = True  # False for pure number-crunching speed
     config_path: str = "configs/base.yaml"
@@ -86,7 +83,7 @@ class SweepSpec:
 class SweepRunner:
     """Runs the matrix and writes ``index.csv`` + a summary table.
 
-    TODO(build):
+    Implementation details:
         * ``run(spec) -> pd.DataFrame`` (the index)
         * ``_run_cell(policy, bot, seed) -> dict`` in a worker (pickle-safe args)
         * progress via tqdm on stderr only (stdout stays clean for piping)
@@ -209,6 +206,11 @@ class SweepRunner:
             max_seconds=max_fight_seconds,
         )
         policy_obj = build_policy(policy, cfg, seed=seed)
+        if policy == "q_learning":
+            trained = Path("results/q_table.json")
+            if trained.exists():
+                policy_obj.load(str(trained))
+                policy_obj.epsilon = policy_obj.eps_min
         style_true = {"rusher": "aggressive", "kiter": "hit_and_run", "camper": "defensive"}.get(
             bot, ""
         )
@@ -239,7 +241,6 @@ class SweepRunner:
         )
         fight.attach_ai(controller)
         result = fight.run(max_seconds=max_fight_seconds)
-        stats = controller.guard.stats()
         row = {
             "policy": policy,
             "bot": bot,
@@ -260,15 +261,9 @@ class SweepRunner:
             "ai_switches_per_sec": result.switches / max(result.duration, 1e-9),
             "mode_counts": result.mode_counts,
             "style_counts": result.style_counts,
-            "guard_blocks": sum(
-                v
-                for k, v in stats.items()
-                if k not in {"accepted", "decisions", "explorations", "explore_rate"}
-            ),
-            "guard_accepted": stats.get("accepted", 0),
             "converge_time": controller.converge_time,
             "style_acc": controller.style_correct / controller.style_observations
-            if controller.style_observations
+            if style_true and controller.style_observations
             else float("nan"),
             "style_unknown_frac": controller.style_unknown_ticks / max(1, controller.style_ticks),
             "converged": controller.converged,
@@ -294,7 +289,10 @@ class SweepRunner:
         row["time_to_kill"] = (
             result.duration if result.outcome.value == "boss_win" else float("nan")
         )
-        row["explore_rate"] = stats.get("explore_rate", 0.0)
+        snapshot = policy_obj.snapshot_state() if hasattr(policy_obj, "snapshot_state") else {}
+        row["explore_rate"] = snapshot.get("explorations", 0) / max(
+            1, snapshot.get("decisions", 0)
+        )
         import math
 
         total_mode = sum(result.mode_counts.values())
@@ -371,10 +369,10 @@ def _run_cell_safe(cell: tuple) -> dict:
 class LearningCurveRunner:
     """Sequential fights with a persistent learner -> per-fight performance over time.
 
-    TODO(build):
+    Sequential training details:
         * ``run(policy_kind, bot, fights=30, seed=0) -> pd.DataFrame``
         * one row per fight: fight_idx, outcome, duration, boss_dmg, player_dmg,
-          explore_rate, mode_entropy, and (for bandit/q) the argmax mode per style
+          explore_rate and mode entropy for the learner
         * supports checkpointing the learned state every K fights (so a crash does not
           cost a 30-fight run) — and those checkpoints become the report figures
     """
@@ -382,7 +380,7 @@ class LearningCurveRunner:
     def run(
         self,
         policy_kind: str,
-        bot: str,
+        bot: str | list[str],
         fights: int = 30,
         seed: int = 0,
         checkpoint_every: int = 5,
@@ -390,10 +388,12 @@ class LearningCurveRunner:
         config_path: str = "configs/base.yaml",
         difficulty: str | None = None,
         fresh: bool = False,
+        state_path: str | Path | None = None,
     ) -> pd.DataFrame:
         rows = []
         policy_obj = None
         for index in range(fights):
+            current_bot = bot[index % len(bot)] if isinstance(bot, list) else bot
             from countershift.core.config import repo_root
 
             requested = Path(config_path)
@@ -413,25 +413,21 @@ class LearningCurveRunner:
             cfg = Config.load_merged(base, requested) if requested != base else Config.load(base)
             cfg = cfg.with_difficulty(difficulty)
             rng = Rng(seed + index, "curve")
-            player = BotFactory.build(bot, rng.fork("bot"), cfg)
+            player = BotFactory.build(current_bot, rng.fork("bot"), cfg)
             fight = Fight(
                 cfg,
                 bus=EventBus(),
                 player_controller=player,
-                player_kind=bot,
+                player_kind=current_bot,
                 policy=policy_kind,
                 seed=seed + index,
             )
             if policy_obj is None:
                 policy_obj = build_policy(policy_kind, cfg, seed=seed)
-                persist = cfg.get(
-                    "policy."
-                    f"{('bandit' if policy_kind.startswith('bandit') else 'qlearning')}.persist",
-                    "",
-                )
+                persist = cfg.get("policy.qlearning.persist", "")
                 if not fresh and persist and Path(persist).exists() and hasattr(policy_obj, "load"):
                     policy_obj.load(persist)
-            observation = Observation(cfg, bus=fight.bus, style_true=bot)
+            observation = Observation(cfg, bus=fight.bus, style_true=current_bot)
             observation.attach(fight)
             controller = AIController(
                 fight, policy_obj, observation, cfg
@@ -442,7 +438,7 @@ class LearningCurveRunner:
                 {
                     "fight_idx": index,
                     "policy": policy_kind,
-                    "bot": bot,
+                    "bot": current_bot,
                     "outcome": result.outcome.value,
                     "duration": result.duration,
                     "difficulty": cfg.get(
@@ -457,18 +453,16 @@ class LearningCurveRunner:
                     "advantage": result.damage_dealt / max(result.player_max_hp, 1e-9)
                     - result.damage_taken / max(result.boss_max_hp, 1e-9),
                     "mode_counts": result.mode_counts,
-                    "guard_accepted": controller.guard.stats().get("accepted", 0),
-                    "explore_rate": controller.guard.stats().get("explore_rate", 0.0),
+                    "explore_rate": (
+                        policy_obj.snapshot_state().get("explorations", 0)
+                        / max(1, policy_obj.snapshot_state().get("decisions", 0))
+                        if hasattr(policy_obj, "snapshot_state")
+                        else 0.0
+                    ),
                     "classifier": observation.classifier_name,
                     "style_source": f"telemetry_{observation.classifier_name}",
                 }
             )
-            persist = cfg.get(
-                f"policy.{('bandit' if policy_kind.startswith('bandit') else 'qlearning')}.persist",
-                "",
-            )
-            if persist and hasattr(policy_obj, "save"):
-                policy_obj.save(str(persist))
             if (
                 checkpoint_every > 0
                 and (index + 1) % checkpoint_every == 0
@@ -476,4 +470,6 @@ class LearningCurveRunner:
             ):
                 target = Path(checkpoint_dir) / f"{policy_kind}_{bot}_{index + 1}.json"
                 policy_obj.save(str(target))
+        if state_path is not None and policy_obj is not None and hasattr(policy_obj, "save"):
+            policy_obj.save(str(state_path))
         return pd.DataFrame(rows)

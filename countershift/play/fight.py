@@ -16,7 +16,7 @@ THE TICK PIPELINE (order is normative — do not reorder without a test)
     7. outcome check            hp <= 0 / timeout -> Outcome, end fight
     8. snapshot world           build the immutable WorldSnapshot
     9. (telemetry hook)         M3 samples the window from the snapshot
-   10. AI control tick          M6: features -> classify -> decide -> guard -> set_mode
+   10. AI control tick          features -> classify -> decide -> set_mode
    11. events flush             logger / HUD widgets / audio cues
    12. render                   *read-only* consumer, skipped when headless
 
@@ -54,7 +54,7 @@ from countershift.entities.player import Player, PlayerStats
 from countershift.entities.projectile import ProjectilePool
 from countershift.utils.geometry import deg_to_rad, dot, length, normalize, rotate
 
-DEFAULT_MAX_SECONDS = 90.0
+DEFAULT_MAX_SECONDS = 300.0
 
 
 @dataclass

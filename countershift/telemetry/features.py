@@ -31,10 +31,10 @@ FEATURES WE ADD FOR SEPARABILITY (v1.1, cheap and they fix known confusions)
 
 NORMALISATION
     Features are logged raw (for analysis) and normalised (for the model) with stats
-    fitted on the *bot corpus*, then frozen into ``models/scaler.json``. Never fit the
+    fitted on the *bot corpus*, then frozen into ``assets/models/scaler.json``. Never fit the
     scaler inside a live fight.
 
-STATUS: STUB — schema agreed, bodies pending.
+STATUS: implemented feature schema.
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ class FeatureVector:
 class Normaliser:
     """Feature scaling (z-score or min-max), fitted on the bot corpus and frozen.
 
-    TODO(build):
+    Implementation details:
         * ``fit(rows)`` -> mean/std per feature, clip at +-3 sigma
         * ``transform(features) -> list[float]``
         * ``save(path)`` / ``load(path)`` -> JSON, versioned with FEATURE_SCHEMA_VERSION
@@ -214,7 +214,7 @@ class Normaliser:
 class FeatureParams:
     """Window + threshold constants. Mirrors ``config.telemetry`` in code form.
 
-    TODO(build): keep this and the YAML in sync via a test that asserts equality, so a
+    Keep this and the YAML in sync so a
     YAML-only edit can never silently change feature semantics.
     """
 

@@ -3,9 +3,7 @@
     python scripts/run_eval.py                       # base sweep, 20 seeds
     python scripts/run_eval.py --seeds 5 --workers 4 # quick smoke sweep
 
-Outputs: data/sweeps/<run_id>/{index.csv,summary.csv}, reports/figures/*.png
-
-TODO(build): build a SweepSpec from config + args, run it, summarise, plot.
+Outputs: results/<run_id>/{index.csv,summary.csv} and three graphs in results/.
 This script is the one that must finish in under a couple of minutes — it is run
 often, and slowness here is what stops people from checking their own work.
 """
@@ -19,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-def main() -> int:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/base.yaml")
     parser.add_argument("--seeds", type=int, default=20)
@@ -29,8 +27,8 @@ def main() -> int:
     parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default=None)
     parser.add_argument("--classifier", choices=["auto", "rule", "gnb"], default=None)
     parser.add_argument("--tier", choices=["novice", "regular", "expert"], default="regular")
-    parser.add_argument("--train-fights", type=int, default=0)
-    args = parser.parse_args()
+    parser.add_argument("--train-fights", type=int, default=60)
+    args = parser.parse_args(argv)
     from countershift.core.config import Config
     from countershift.evaluation.harness import SweepRunner, SweepSpec
     from countershift.evaluation.metrics import summarize
@@ -38,20 +36,22 @@ def main() -> int:
     cfg = Config.load(args.config)
     difficulty = args.difficulty or cfg.get("difficulty.default", "medium")
 
+    training = None
     if args.train_fights:
         from countershift.evaluation.harness import LearningCurveRunner
 
-        for learner in ("q_learning",):
-            for bot in ("rusher", "kiter", "camper"):
-                LearningCurveRunner().run(
-                    learner,
-                    bot,
-                    fights=args.train_fights,
-                    seed=args.seeds,
-                    config_path=args.config,
-                    difficulty=difficulty,
-                    fresh=True,
-                )
+        training = LearningCurveRunner().run(
+            "q_learning",
+            ["rusher", "kiter", "camper"],
+            fights=args.train_fights,
+            seed=args.seeds + 100_000,
+            config_path=args.config,
+            difficulty=difficulty,
+            fresh=True,
+            state_path="results/q_table.json",
+        )
+        Path("results").mkdir(parents=True, exist_ok=True)
+        training.to_csv("results/q_learning_training.csv", index=False)
 
     policies = cfg.get("evaluation.policies", None)
     bots = cfg.get("evaluation.bots", None)
@@ -74,8 +74,13 @@ def main() -> int:
     )
     frame = SweepRunner(spec).run()
     print(summarize(frame).to_string(index=False))
+    aborted = frame[frame.get("aborted", False).astype(bool)] if "aborted" in frame else frame.iloc[0:0]
+    if not aborted.empty:
+        print("Evaluation aborted rows:")
+        print(aborted[[c for c in ("policy", "bot", "seed", "error") if c in aborted]])
+        return 1
     if not args.no_figures:
-        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "results"))))
+        build_all(frame, Path(str(cfg.get("evaluation.figure_dir", "results"))), training)
     return 0
 
 
