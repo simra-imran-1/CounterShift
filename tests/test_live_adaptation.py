@@ -16,11 +16,15 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 from countershift.core.config import load_config
 from countershift.core.events import EventBus, EventKind
 from countershift.core.rng import Rng
+from countershift.core.types import PlayerStyle
+from countershift.entities.intent import Intent
+from countershift.modeling.style_classifier import ClassifierFactory
 from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
 from countershift.play.fight import Fight
 from countershift.play.observation import Observation
 from countershift.policy.policies import build_policy
+from countershift.telemetry.features import FEATURE_NAMES, FeatureVector
 
 
 @pytest.mark.parametrize(
@@ -96,3 +100,56 @@ def test_aggressive_player_is_slammed_between_shields():
     counters = [mode for _, mode in switches if mode in ("shield", "slam")]
     assert "slam" in counters and "shield" in counters
     assert ("slam", "slam") not in set(zip(counters, counters[1:], strict=False))
+
+
+class _FarSpammer:
+    """Keeps its distance, strafes, and swings constantly without reaching the boss."""
+
+    def poll(self, dt, world):
+        dx = world.boss.pos[0] - world.player.pos[0]
+        dy = world.boss.pos[1] - world.player.pos[1]
+        distance = max((dx * dx + dy * dy) ** 0.5, 1e-6)
+        aim = (dx / distance, dy / distance)
+        side = 1.0 if int(world.t / 1.5) % 2 else -1.0
+        away = 1.0 if distance < 230 else -0.6 if distance > 320 else 0.0
+        move = (-aim[0] * away - aim[1] * side, -aim[1] * away + aim[0] * side)
+        size = max((move[0] ** 2 + move[1] ** 2) ** 0.5, 1.0)
+        return Intent((move[0] / size, move[1] / size), aim, True, False)
+
+
+def test_swinging_from_range_without_hitting_is_defensive():
+    cfg = load_config("base").with_difficulty("medium")
+    fight = Fight(cfg, bus=EventBus(), player_controller=_FarSpammer(), seed=1)
+    observation = Observation(cfg, bus=fight.bus, session="human")
+    observation.attach(fight)
+    fight.attach_ai(AIController(fight, build_policy("rule_based", cfg), observation, cfg))
+    styles = Counter()
+    while not fight.is_over and fight.clock.now < 45:
+        fight.step()
+        if fight.clock.now > 10:
+            styles[observation.style.value] += 1
+    assert styles["defensive"] / styles.total() > 0.9, styles
+
+
+@pytest.mark.parametrize(
+    ("hit_ratio", "engage", "approach", "style"),
+    [
+        (0.0, 0.0, 0.4, PlayerStyle.DEFENSIVE),  # weaving at range, never connecting
+        (0.0, 0.3, 0.4, PlayerStyle.HIT_AND_RUN),  # really steps in, but misses
+        (0.6, 0.3, 0.4, PlayerStyle.HIT_AND_RUN),  # steps in and connects
+    ],
+)
+def test_contact_separates_far_swings_from_hit_and_run(hit_ratio, engage, approach, style):
+    classifier = ClassifierFactory.build("auto", load_config("base"))
+    classifier.manual_mode = True
+    values = {name: 0.0 for name in FEATURE_NAMES}
+    values.update(
+        avg_distance=220.0,
+        attack_rate=1.2,
+        approach_frac=approach,
+        retreat_frac=0.5,
+        engage_frac=engage,
+        retreat_after_attack=0.6,
+        attack_hit_ratio=hit_ratio,
+    )
+    assert classifier.predict(FeatureVector(values, 0.0, 6.0, 120)).style == style

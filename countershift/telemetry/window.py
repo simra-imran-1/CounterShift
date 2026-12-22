@@ -46,6 +46,7 @@ class Sample:
     arena_width: float = 912.0
     arena_height: float = 552.0
     near_wall: bool = False
+    attack_hits: int = 0  # attacks that reached the boss (a shield block counts)
 
 
 class SlidingWindow:
@@ -142,6 +143,10 @@ class FeatureExtractor:
                 "corner_frac",
             )
         }
+        # Live-play evidence only: not in FEATURE_NAMES, so the trained model never sees it.
+        attacks = sum(row.attack_count for row in rows)
+        hits = sum(row.attack_hits for row in rows)
+        values["attack_hit_ratio"] = min(1.0, hits / attacks) if attacks else 0.0
         end = now if now is not None else (rows[-1].t if rows else 0.0)
         start = rows[0].t if rows else end
         return FeatureVector(values, start, end, len(rows))

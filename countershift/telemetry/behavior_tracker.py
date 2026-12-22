@@ -52,11 +52,13 @@ class BehaviorTracker:
         self.extractor = FeatureExtractor(self.window, params)
         self._accumulator = 0.0
         self._pending_attacks = 0
+        self._pending_hits = 0
         self._pending_dodges = 0
         self._pending_damage = 0.0
         self._last_snapshot = None
         self._subscribed_kinds = (
             EventKind.PLAYER_ATTACK,
+            EventKind.PLAYER_ATTACK_HIT,
             EventKind.PLAYER_DODGE,
             EventKind.PLAYER_DAMAGED,
             EventKind.BOSS_ATTACK,
@@ -67,6 +69,8 @@ class BehaviorTracker:
     def on_event(self, ev: Event) -> None:
         if ev.kind == EventKind.PLAYER_ATTACK:
             self._pending_attacks += 1
+        elif ev.kind == EventKind.PLAYER_ATTACK_HIT:
+            self._pending_hits += 1
         elif ev.kind == EventKind.PLAYER_DODGE:
             self._pending_dodges += 1
         elif ev.kind == EventKind.PLAYER_DAMAGED:
@@ -103,8 +107,10 @@ class BehaviorTracker:
                     snapshot.arena_w,
                     snapshot.arena_h,
                     near_wall,
+                    self._pending_hits,
                 )
             )
+            self._pending_hits = 0
             self._pending_attacks = self._pending_dodges = 0
             self._pending_damage = 0.0
 
@@ -115,6 +121,7 @@ class BehaviorTracker:
     def reset(self) -> None:
         self.window.clear()
         self._accumulator = 0.0
+        self._pending_hits = 0
         self._pending_attacks = self._pending_dodges = 0
         self._pending_damage = 0.0
         self._last_snapshot = None

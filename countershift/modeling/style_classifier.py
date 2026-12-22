@@ -113,6 +113,20 @@ class HumanRobustClassifier:
                     {style: 0.0 for style in PlayerStyle},
                     {**values, "human_no_attack_override": 1.0},
                 )
+            # Swinging at the air from range is not an attack style. A player who really
+            # steps in (approaches and gets close) keeps their label even if they miss.
+            hit_ratio = float(values.get("attack_hit_ratio", 1.0))
+            if (
+                hit_ratio < self.thresholds.get("human_min_hit_ratio", 0.10)
+                and approach < 0.80
+                and (engage < 0.10 or approach < 0.25)
+            ):
+                return StyleEstimate(
+                    PlayerStyle.DEFENSIVE,
+                    0.75,
+                    {PlayerStyle.DEFENSIVE: 0.75, PlayerStyle.UNKNOWN: 0.25},
+                    {**values, "human_no_contact_override": 1.0},
+                )
             if (
                 attack_rate >= self.thresholds.get("human_aggressive_attack_rate", 1.5)
                 and distance <= self.thresholds.get("human_aggressive_distance", 190.0)
