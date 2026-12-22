@@ -210,6 +210,11 @@ modeling:
     human_hit_and_run_min_attack_rate: 0.25
     human_passive_retreat_frac: 0.50
     human_passive_distance: 200
+    human_passive_idle: 0.80        # standing still without attacking = defensive
+    human_hit_and_run: 0.25         # share of swings followed by a retreat
+    human_defensive_idle: 0.40      # holds ground, swings only when the boss arrives
+    human_defensive_approach: 0.10  # almost never steps toward the boss ...
+    human_defensive_attack_rate: 1.0  # ... while still swinging at it
   smoothing:
     kind: "kn"                  # kn | hmm
     k: 3                        # must win k of ...

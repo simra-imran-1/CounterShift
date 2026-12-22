@@ -152,16 +152,9 @@ class App:
         self.observation = Observation(self.cfg, bus=self.bus, logger=logger, session="human")
         self.observation.attach(fight)
         if not self.debug_policy:
-            policy = build_policy(self.policy_name, self.cfg, seed=self.seed)
-            persist_key = "policy.qlearning.persist"
-            persist_path = self.cfg.get(persist_key, "")
-            if (
-                not self.fresh
-                and persist_path
-                and Path(persist_path).exists()
-                and hasattr(policy, "load")
-            ):
-                policy.load(persist_path)
+            policy = self._build_policy()
+            # --fresh forgets old learning once; later rounds keep what they learn.
+            self.fresh = False
             controller = AIController(
                 fight,
                 policy,
@@ -173,6 +166,19 @@ class App:
         else:
             self.ai_controller = None
         return fight
+
+    def _build_policy(self):
+        """Build the boss brain and restore its saved Q-table when there is one."""
+        policy = build_policy(self.policy_name, self.cfg, seed=self.seed)
+        persist_path = self.cfg.get("policy.qlearning.persist", "")
+        if (
+            not self.fresh
+            and persist_path
+            and Path(persist_path).exists()
+            and hasattr(policy, "load")
+        ):
+            policy.load(persist_path)
+        return policy
 
     def _make_view(self) -> ArenaView:
         """Fit the arena into the framed stage between the two HUD bands."""
@@ -288,7 +294,7 @@ class App:
         if debug:
             self.fight.policy = "debug_cycle"
             return
-        policy = build_policy(self.policy_name, self.cfg, seed=self.seed)
+        policy = self._build_policy()
         self.ai_controller = AIController(
             self.fight,
             policy,

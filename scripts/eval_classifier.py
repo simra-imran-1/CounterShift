@@ -1,43 +1,29 @@
+"""Check the saved style classifier on held-out fights (run train_classifier.py first).
+
+    python scripts/eval_classifier.py
+"""
+
 import argparse
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from countershift.modeling.dataset import CorpusBuilder
 from countershift.modeling.evaluate_model import evaluate
-from countershift.modeling.style_classifier import ClassifierFactory
+from countershift.modeling.style_classifier import SupervisedClassifier
 
 
-def main():
+def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--corpus", default="assets/data/corpus_v1.2.0.csv")
-    p.add_argument("--classifier", default="gnb")
+    p.add_argument("--model", default="assets/models/style_classifier.joblib")
     a = p.parse_args()
-    df = CorpusBuilder.load(Path(a.corpus))
-    train, test = CorpusBuilder.split_by_fight(df)
-    features, y, _ = CorpusBuilder.training_view(train)
-    model = ClassifierFactory.build(a.classifier).fit(features.to_numpy(), y)
-    values = test[list(features.columns)].to_numpy()
-    if hasattr(model, "normaliser"):
-        values = model.normaliser.transform_array(values)
-    pred = (
-        model.model.predict(values)
-        if hasattr(model, "model")
-        else [
-            model.predict(
-                __import__(
-                    "countershift.telemetry.features", fromlist=["FeatureVector"]
-                ).FeatureVector(dict(zip(features.columns, row, strict=False)), 0, 1, 20)
-            ).style.value
-            for row in values
-        ]
-    )
-    result = evaluate(test.style_label.to_numpy(), pred)
-    Path("reports").mkdir(exist_ok=True)
-    import json
-
-    Path("reports/classifier_eval.json").write_text(json.dumps(result, indent=2))
-    print(json.dumps(result, indent=2))
+    _, test = CorpusBuilder.split_by_fight(CorpusBuilder.load(Path(a.corpus)))
+    features, y, _ = CorpusBuilder.training_view(test)
+    model = SupervisedClassifier.load(a.model)
+    pred = model.model.predict(model.normaliser.transform_array(features.to_numpy()))
+    print(json.dumps(evaluate(y, pred), indent=2))
     return 0
 
 

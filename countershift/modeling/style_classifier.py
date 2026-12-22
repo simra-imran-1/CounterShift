@@ -90,12 +90,15 @@ class HumanRobustClassifier:
             float(values.get("retreat_after_attack", 0.0)),
         )
         if self.manual_mode:
+            idle = float(values.get("idle_ratio", 0.0))
+            hit_and_run = self.thresholds.get("human_hit_and_run", 0.25)
             # Human play is out-of-distribution for the bot-trained artifact.
             # Prefer the interpretable live signals for that one session type.
             if attack_rate < self.thresholds.get("human_hit_and_run_min_attack_rate", 0.25):
                 retreat = float(values.get("retreat_frac", 0.0))
                 if (
                     retreat >= self.thresholds.get("human_passive_retreat_frac", 0.5)
+                    or idle >= self.thresholds.get("human_passive_idle", 0.80)
                     or distance >= self.thresholds.get("human_passive_distance", 200.0)
                 ):
                     return StyleEstimate(
@@ -114,7 +117,7 @@ class HumanRobustClassifier:
                 attack_rate >= self.thresholds.get("human_aggressive_attack_rate", 1.5)
                 and distance <= self.thresholds.get("human_aggressive_distance", 190.0)
                 and (approach >= 0.25 or engage >= 0.45)
-                and retreat_after_attack < self.thresholds.get("hit_and_run", 0.35)
+                and retreat_after_attack < hit_and_run
             ):
                 confidence = 0.75 + 0.25 * min(1.0, attack_rate / 3.0)
                 return StyleEstimate(
@@ -123,10 +126,26 @@ class HumanRobustClassifier:
                     {PlayerStyle.AGGRESSIVE: confidence, PlayerStyle.UNKNOWN: 1.0 - confidence},
                     {**values, "human_aggressive_override": 1.0},
                 )
-            if retreat_after_attack >= self.thresholds.get("hit_and_run", 0.35):
-                confidence = 0.65 + 0.35 * min(
-                    1.0, retreat_after_attack / self.thresholds.get("hit_and_run", 0.35)
-                )
+            if retreat_after_attack >= hit_and_run:
+                # Backing away after a swing is shared by two styles. Hit-and-run
+                # players step in to attack; defensive players hold their ground or
+                # keep backing off and only swing when the boss reaches them.
+                backs_off = approach < self.thresholds.get("human_defensive_approach", 0.10)
+                if (
+                    idle >= self.thresholds.get("human_defensive_idle", 0.40)
+                    or (
+                        backs_off
+                        and attack_rate
+                        >= self.thresholds.get("human_defensive_attack_rate", 1.0)
+                    )
+                ):
+                    return StyleEstimate(
+                        PlayerStyle.DEFENSIVE,
+                        0.75,
+                        {PlayerStyle.DEFENSIVE: 0.75, PlayerStyle.UNKNOWN: 0.25},
+                        {**values, "human_defensive_override": 1.0},
+                    )
+                confidence = 0.65 + 0.35 * min(1.0, retreat_after_attack / 0.35)
                 return StyleEstimate(
                     PlayerStyle.HIT_AND_RUN,
                     confidence,
@@ -642,11 +661,11 @@ class ClassifierFactory:
             elif not bool(cfg.get("modeling.allow_unfitted", False)):
                 raise ClassifierNotFittedError(
                     f"classifier {kind!r} artifact not found at {path}; "
-                    "run `python -m countershift train`"
+                    "run `python scripts/train_classifier.py`"
                 )
         elif not (cfg and bool(cfg.get("modeling.allow_unfitted", False))):
             raise ClassifierNotFittedError(
-                f"classifier {kind!r} has no artifact; run `python -m countershift train`"
+                f"classifier {kind!r} has no artifact; run `python scripts/train_classifier.py`"
             )
         classifier._classifier_name = kind
         return classifier

@@ -49,3 +49,22 @@ pytest
 ```
 
 Generated corpus, learner state, evaluation CSVs, and graphs are runtime artifacts.
+
+## Live-play check (22 December 2026)
+
+The evaluation above uses the bot path. The playable game adds its own live-play rules
+on top of the classifier, and those labelled every defensive player as hit-and-run, so
+the boss chased campers instead of shooting them. After the fix, the share of time
+(after second 6) each scripted player got the right label in the live path, over 8 fights
+each with the rule-based boss, 150 s cap:
+
+| Player | Expected style | Before | After | Main boss counter |
+|---|---|---:|---:|---|
+| rusher | aggressive | 100% | 100% | shield |
+| camper | defensive | 0% | 100% | ranged |
+| kiter | hit_and_run | 90% | 90% | chase |
+
+Known limits: against aggressive players the boss alternates shield with chase (about
+43% / 45% of the time), and players who mix long attack bursts with retreats are
+sometimes read as defensive. A rerun of the 600-fight sweep gave the same win rates as
+the table above.
