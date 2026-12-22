@@ -256,6 +256,7 @@ policy:
     # Measured at medium difficulty: CHASE is the strongest response to the
     # hit-and-run/kiter archetype; SLAM remains a ranked fallback.
     counter_table: {aggressive: shield, defensive: ranged, hit_and_run: chase, unknown: chase}
+    aggressive_follow_up: slam      # rushers get shield, then this, in turn ("" = shield only)
 
   reward:
     kind: "advantage"            # normalized progress differential | legacy damage

@@ -14,7 +14,7 @@ import pytest
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from countershift.core.config import load_config
-from countershift.core.events import EventBus
+from countershift.core.events import EventBus, EventKind
 from countershift.core.rng import Rng
 from countershift.play.ai_controller import AIController
 from countershift.play.bots import BotFactory
@@ -66,3 +66,33 @@ def test_debug_toggle_and_restart_keep_the_learned_table(tmp_path):
     assert app.ai_controller.policy.table.values[key] == 7.5
     app._restart()
     assert app.ai_controller.policy.table.values[key] == 7.5
+
+
+def test_aggressive_player_is_slammed_between_shields():
+    cfg = load_config("base").with_difficulty("medium")
+    player = BotFactory.build("rusher", Rng(3, "live"), cfg)
+    bus = EventBus()
+    switches, slams = [], []
+
+    def record(event):
+        if event.kind == EventKind.MODE_SWITCH:
+            switches.append((event.t, event.data["to"]))
+        elif event.data.get("attack") == "slam":
+            slams.append(event.t)
+
+    bus.subscribe(None, record)
+    fight = Fight(cfg, bus=bus, player_controller=player, player_kind="rusher", seed=3)
+    observation = Observation(cfg, bus=bus, session="human")
+    observation.attach(fight)
+    fight.attach_ai(AIController(fight, build_policy("rule_based", cfg), observation, cfg))
+    while not fight.is_over and fight.clock.now < 45:
+        fight.step()
+    started = [t for t, mode in switches if mode == "slam" and t < 43]
+    assert len(started) >= 3
+    assert len([t for t in slams if t < 45]) >= len(started), "a slam was cancelled"
+    # The player always gets the full warning before the slam lands.
+    windup = float(cfg.get("boss.slam.windup"))
+    assert all(min(s - t for s in slams if s > t) >= windup - 0.05 for t in started)
+    counters = [mode for _, mode in switches if mode in ("shield", "slam")]
+    assert "slam" in counters and "shield" in counters
+    assert ("slam", "slam") not in set(zip(counters, counters[1:], strict=False))

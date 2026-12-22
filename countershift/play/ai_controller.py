@@ -218,7 +218,14 @@ class AIController:
                     from countershift.policy.rule_policy import COUNTER_TABLE
 
                     expected = COUNTER_TABLE[accepted.player_style].value
-                self.counter_matches += int(accepted.mode.value == expected)
+                follow_up = getattr(self.policy.cfg, "aggressive_follow_up", "")
+                self.counter_matches += int(
+                    accepted.mode.value == expected
+                    or (
+                        accepted.player_style == PlayerStyle.AGGRESSIVE
+                        and accepted.mode.value == follow_up
+                    )
+                )
             feedback = getattr(self.policy, "decision_feedback", None)
             if feedback:
                 feedback(accepted, True)

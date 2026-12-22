@@ -29,13 +29,13 @@ policy/bot pair at medium difficulty. Values below are boss win rates from
 | static_ranged | 0% | 28% | 100% | 0% |
 | static_shield | 0% | 0% | 88% | 0% |
 | static_slam | 0% | 100% | 0% | 4% |
-| rule_based | 40% | 100% | 100% | 0% |
+| rule_based | 84% | 100% | 100% | 0% |
 | q_learning | 0% | 44% | 96% | 0% |
 
-Q-learning never beats the rusher; rule-based reaches 40%, so this remains a
-limitation and was not tuned further. The random bot is a no-style control and
+Q-learning never beats the rusher; rule-based reaches 84% (40% before it
+added a slam after each shield against aggressive players). The random bot is a no-style control and
 almost always times out. The separate 25-seed shifter run measured mean response
-times of 5.71 s for rule-based and 6.19 s for Q-learning; both share the same
+times of 5.27 s for rule-based and 6.19 s for Q-learning; both share the same
 classifier, so this is not a policy comparison. The default fight cap in
 `play/fight.py` is 300 s.
 
@@ -60,11 +60,10 @@ each with the rule-based boss, 150 s cap:
 
 | Player | Expected style | Before | After | Main boss counter |
 |---|---|---:|---:|---|
-| rusher | aggressive | 100% | 100% | shield |
+| rusher | aggressive | 100% | 100% | shield, then slam |
 | camper | defensive | 0% | 100% | ranged |
 | kiter | hit_and_run | 90% | 90% | chase |
 
-Known limits: against aggressive players the boss alternates shield with chase (about
-43% / 45% of the time), and players who mix long attack bursts with retreats are
-sometimes read as defensive. A rerun of the 600-fight sweep gave the same win rates as
-the table above.
+Known limits: against aggressive players the boss still chases between shields and slams, and players who mix long attack bursts with retreats are
+sometimes read as defensive. The figures in this table predate the slam
+follow-up, which does not change how styles are detected.

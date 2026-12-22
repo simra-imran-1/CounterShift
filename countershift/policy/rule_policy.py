@@ -12,6 +12,7 @@ THE COUNTER TABLE (v1 — tune in the balance pass)
     ├───────────────┼──────────────────┼─────────────────────────────────────────┤
     │ AGGRESSIVE    │ SHIELD           │ rushing into a shield gets you riposted │
     │ DEFENSIVE     │ RANGED           │ refuse to let them camp at range        │
+    │  (in turn)    │ then SLAM        │ punishes staying in close after it      │
     │ HIT_AND_RUN   │ CHASE            │ measured best static response            │
     │ UNKNOWN       │ CHASE            │ safe default, keeps pressure on         │
     └───────────────┴──────────────────┴─────────────────────────────────────────┘
@@ -72,6 +73,7 @@ class RulePolicy:
         self._probe_index = 0
         self._last_style = PlayerStyle.UNKNOWN
         self._style_since = 0.0
+        self._follow_up_due = False
 
     def reset(self, fight_seed: int) -> None:
         self._last_decision_t = float("-inf")
@@ -81,6 +83,7 @@ class RulePolicy:
         self._probe_index = 0
         self._last_style = PlayerStyle.UNKNOWN
         self._style_since = 0.0
+        self._follow_up_due = False
 
     def decide(
         self,
@@ -122,6 +125,20 @@ class RulePolicy:
             ranked = FALLBACKS.get(style, FALLBACKS[PlayerStyle.UNKNOWN])[:2]
             target = next((m for m in ranked if m in available), target)
             reason = "enrage-ranked"
+        if style == PlayerStyle.AGGRESSIVE and self.cfg.aggressive_follow_up:
+            follow_up = BossMode(self.cfg.aggressive_follow_up)
+            if world.boss.mode == target:
+                # Let the shield finish; the slam comes next.
+                self._follow_up_due = True
+                return None
+            if world.boss.mode == follow_up:
+                # Never cancel a slam during its warning. Once it has landed, raise the
+                # shield at once so a player who keeps swinging is blocked.
+                self._follow_up_due = False
+                if world.boss.telegraph_active:
+                    return None
+            elif self._follow_up_due and follow_up in available:
+                target, reason = follow_up, "follow-up"
         # Do not treat the active mode as unavailable.  If the policy's target is already
         # active, let the mode FSM continue instead of switching to an unrelated fallback.
         if target == world.boss.mode:

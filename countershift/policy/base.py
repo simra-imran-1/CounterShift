@@ -157,6 +157,7 @@ class PolicyConfig:
     max_hold: float = 20.0
     explore_floor: float = 0.30
     min_new_style_seconds: float = 3.0
+    aggressive_follow_up: str = "slam"
 
     @classmethod
     def from_config(cls, cfg) -> PolicyConfig:
@@ -196,6 +197,7 @@ class PolicyConfig:
             max_hold=float(get("policy.max_hold", 20.0)),
             explore_floor=float(get("policy.explore_floor", 0.30)),
             min_new_style_seconds=float(get("policy.rule.min_new_style_seconds", 3.0)),
+            aggressive_follow_up=str(get("policy.rule.aggressive_follow_up", "slam") or ""),
         )
 
 
