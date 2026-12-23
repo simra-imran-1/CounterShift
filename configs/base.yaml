@@ -1,12 +1,9 @@
 meta:
   name: "CounterShift"
   version: "0.3.0"
-  feature_schema: "1.2.0"       # bumping this invalidates trained artifacts
+  feature_schema: "1.2.0" # change only when retraining the classifier
   arena_seed_stream: "arena"
 
-# ----------------------------------------------------------------------------- 
-# Rendering window (logical resolution is fixed; window is letterboxed)
-# -----------------------------------------------------------------------------
 display:
   logical_width: 960
   logical_height: 600
@@ -14,35 +11,23 @@ display:
   vsync: true
   target_fps: 60
   show_fps: false
-  show_debug_hud: false          # F1 toggles at runtime
-  screen_shake: true             # accessibility + projector safety
+  show_debug_hud: false # press F1 in game
+  screen_shake: true # turn off if shaking is distracting
   fx_enabled: true
   damage_numbers: true
   hitstop: true
 
-# -----------------------------------------------------------------------------
-# Arena
-# -----------------------------------------------------------------------------
 arena:
-  width: 912                    # inner playfield (logical minus margins)
+  width: 912 # playfield size in pixels
   height: 552
   margin: 24
   wall_bounce: false
-  obstacles: []                 # v1: none. Rect list {x,y,w,h} reserved for later.
+  obstacles: [] # none used
   spawn:
-    player: [0.50, 0.80]        # fractions of arena w/h
-    boss:   [0.50, 0.30]
-    jitter_px: 0                # 0 in evaluation, 8-16 feels better for humans
+    player: [0.50, 0.80] # fraction of arena width and height
+    boss: [0.50, 0.30]
+    jitter_px: 0 # random spawn offset
 
-# -----------------------------------------------------------------------------
-# --------------------------------------------------------------------------- #
-# Difficulty presets
-# --------------------------------------------------------------------------- #
-# Fight LENGTH is the design target here, not boss HP. Pick the duration you want, then
-# boss_hp follows from how fast a player actually kills things. `target_seconds` is the
-# number to argue about; the HP numbers are the consequence.
-#
-# The three presets are the "easy / medium / hard" ladder. Medium is the default.
 difficulty:
   presets:
     easy:
@@ -59,23 +44,20 @@ difficulty:
       player_hp: 1300
   default: medium
 
-# Player
-# -----------------------------------------------------------------------------
 player:
-  max_hp: 130                  # was 100: five hits from full is brutal while learning
-  move_speed: 220               # px/s
+  max_hp: 130 # overridden by the difficulty preset
+  move_speed: 220 # pixels per second
   radius: 14
   attack:
-    range: 56                 # slightly longer than boss radius + player radius
-    arc_deg: 120              # a 90 deg wedge made near-misses feel like whiffs
-    auto_face_deg: 60         # if the boss is within this cone of your aim, the swing
-                              # turns to face it. Aiming at the boss should never miss.
-    damage: 18                # first-pass balance: see note at the top of `boss`
+    range: 56 # attack reach in pixels
+    arc_deg: 120 # width of the swing in degrees
+    auto_face_deg: 60 # swing turns to the boss within this angle
+    damage: 18 # damage per hit
     cooldown: 0.30
     windup: 0.06
     active: 0.10
     recovery: 0.08
-    lunge_px: 10                # tiny forward lunge: reads as commitment
+    lunge_px: 10 # small step forward when attacking
   dodge:
     speed: 620
     duration: 0.18
@@ -83,35 +65,25 @@ player:
     iframes: 0.18
   invuln_after_hit: 0.25
 
-# -----------------------------------------------------------------------------
-# Boss
-# -----------------------------------------------------------------------------
 boss:
   name: "THE ADAPTIVE"
-  # Balance note (FIRST PASS — hand-tuned by simulation only, not playtested):
-  #   opening numbers  : 600 hp, 12 dmg -> unwinnable (player needed ~78 s, died at 18)
-  #   after dmg/separation fix : a perfect scripted player wins at 460-600 hp
-  #   current 750 hp   : wins 0/6 in sim. Naive-but-perfect play needs ~55 s of
-  #                      uninterrupted uptime; a human is far less efficient, so this
-  #                      is very likely TOO HARD. A human playtest must set this.
-  # Bots (M4) will be the real tuning instrument.
   max_hp: 750
   radius: 34
 
   chase:
     speed: 190
     melee_range: 74
-    windup: 0.60                # >= telegraph_min_duration, always
+    windup: 0.60 # warning time before the hit
     active: 0.14
-    recovery: 0.60              # real punish window
+    recovery: 0.60 # time the boss is open after attacking
     damage: 15
     arc_deg: 110
-    retreat_patience: 2.0       # leaves CHASE if player keeps running this long
+    retreat_patience: 2.0 # stops chasing after this long
 
   ranged:
     speed: 150
     preferred_range: 320
-    range_band_px: 60           # ± band where it strafes instead of kiting
+    range_band_px: 60 # distance it can drift from the preferred range
     projectile_speed: 340
     projectile_damage: 8
     projectile_radius: 7
@@ -119,25 +91,25 @@ boss:
     volley_spread_deg: 14
     fire_interval: 1.10
     fire_windup: 0.30
-    pressure_exit_range: 130    # exits RANGED if player stays closer than this
+    pressure_exit_range: 130 # stops shooting if the player is this close
     pressure_exit_time: 1.5
 
   shield:
     speed: 90
-    damage_mult: 0.25           # damage taken while shielded
+    damage_mult: 0.25 # share of damage taken while shielded
     hold: 1.30
     drop_vulnerable: 0.55
     counter_window: 0.45
     counter_damage: 40
-    reflect_damage_mult: 0.55   # blocked rush damage reflected to the attacker
-    break_threshold: 45         # blocked damage that breaks the shield early
+    reflect_damage_mult: 0.55 # share of blocked damage sent back
+    break_threshold: 45 # blocked damage that breaks the shield
 
   slam:
-    windup: 0.95                # longest tell in the game, so it can stay punishing
+    windup: 0.95 # warning time before the slam
     active: 0.18
     recovery: 0.60
     radius: 185
-    damage: 30                  # biggest tell, biggest hit — worth dodging
+    damage: 30 # damage per slam
     cooldown: 3.0
     knockback: 260
 
@@ -147,15 +119,12 @@ boss:
     enrage_hp_frac: 0.30
     enrage_speed_mult: 1.18
     enrage_interval_mult: 0.80
-    intro_time: 1.10            # "wake up" beat before the fight is live
+    intro_time: 1.10 # pause before the fight starts
 
-# -----------------------------------------------------------------------------
-# Telemetry — the observation layer. Changing these changes feature semantics.
-# -----------------------------------------------------------------------------
 telemetry:
   window_seconds: 6.0
   sample_hz: 20
-  idle_speed_eps: 25            # px/s below which the player counts as idle
+  idle_speed_eps: 25 # slower than this counts as idle
   telegraph_reaction_window: 0.35
   hit_and_run_retreat_window: 0.80
   min_samples_ready: 20
@@ -163,15 +132,12 @@ telemetry:
   log:
     events: true
     samples: true
-    sample_every_n: 1           # downsample when fights get big
+    sample_every_n: 1 # 1 saves every sample
     out_dir: "data/fights"
 
-# -----------------------------------------------------------------------------
-# Player-style classifier
-# -----------------------------------------------------------------------------
 modeling:
-  classifier: "auto"            # auto | rule | kmeans | gnb | rf
-  session: "bot"                # bot | human; selected by the caller for live play
+  classifier: "auto" # auto, rule, kmeans, gnb or rf
+  session: "bot" # bot or human, live play uses human
   allow_unfitted: false
   classify_interval: 0.5
   unknown_floor: 0.45
@@ -192,20 +158,20 @@ modeling:
     human_hit_and_run_min_attack_rate: 0.25
     human_passive_retreat_frac: 0.50
     human_passive_distance: 200
-    human_passive_idle: 0.80        # standing still without attacking = defensive
-    human_min_hit_ratio: 0.10       # fewer swings than this reach the boss = defensive
-    human_hit_and_run: 0.25         # share of swings followed by a retreat
-    human_defensive_idle: 0.40      # holds ground, swings only when the boss arrives
-    human_defensive_approach: 0.10  # almost never steps toward the boss ...
-    human_defensive_attack_rate: 1.0  # ... while still swinging at it
+    human_passive_idle: 0.80 # standing still counts as defensive
+    human_min_hit_ratio: 0.10 # fewer hits than this counts as defensive
+    human_hit_and_run: 0.25 # share of swings followed by a retreat
+    human_defensive_idle: 0.40 # mostly standing still counts as defensive
+    human_defensive_approach: 0.10 # rarely moving toward the boss
+    human_defensive_attack_rate: 1.0 # attacks per second
   smoothing:
-    kind: "kn"                  # kn | hmm
-    k: 3                        # must win k of ...
-    n: 5                        # ... the last n windows
-    defensive_k: 3              # require sustained range-holding evidence
+    kind: "kn" # kn or hmm
+    k: 3 # checks a style must win
+    n: 5 # out of this many recent checks
+    defensive_k: 3 # checks needed for defensive
     confidence_floor: 0.55
     sticky: 0.90
-    min_hold_seconds: 0.80      # policy ignores younger styles
+    min_hold_seconds: 0.80 # seconds a style must last
   kmeans:
     k: 3
     try_k: [3, 4, 5, 6]
@@ -220,15 +186,11 @@ modeling:
     blend_max: 0.5
     jitter: true
     test_frac: 0.25
-    split_by: "fight"           # NEVER "window" — that leaks
+    split_by: "fight" # keep each fight in one set only
 
-# -----------------------------------------------------------------------------
-# Adaptation policy — the boss's brain
-# -----------------------------------------------------------------------------
 policy:
-  kind: "rule_based"            # static_chase|static_ranged|static_shield|static_slam
-                                # rule_based|q_learning
-  decision_interval: 1.0        # proposal says 1-2 s; 1.0 for adaptive policies
+  kind: "rule_based" # rule_based, q_learning or a static boss
+  decision_interval: 1.0 # seconds between decisions
   explore_cap_per_fight: 0.25
   min_style_hold: 0.80
   hold_margin: 0.05
@@ -236,18 +198,16 @@ policy:
   explore_floor: 0.30
   rule:
     min_new_style_seconds: 3.0
-    # Measured at medium difficulty: CHASE is the strongest response to the
-    # hit-and-run/kiter archetype; SLAM remains a ranked fallback.
     counter_table: {aggressive: shield, defensive: ranged, hit_and_run: chase, unknown: chase}
-    aggressive_follow_up: slam      # rushers get shield, then this, in turn ("" = shield only)
+    aggressive_follow_up: slam # used after the shield, "" turns it off
 
   reward:
-    kind: "advantage"            # normalized progress differential | legacy damage
-    hit: 1.0                    # per hp dealt to the player
-    taken: 1.0                  # per hp taken from the boss (subtracted)
-    scale: 20.0                # normalized damage differential multiplier
-    style_miss: 0.0             # disabled; damage is the learning signal
-    switch: 0.05                # small readability cost for changing mode
+    kind: "advantage" # based on damage dealt and taken
+    hit: 1.0 # weight of damage dealt
+    taken: 1.0 # weight of damage taken
+    scale: 20.0 # reward multiplier
+    style_miss: 0.0 # not used
+    switch: 0.05 # small cost for changing mode
     win: 10.0
     timeout: -5.0
     no_progress: 0.0
@@ -259,14 +219,10 @@ policy:
     gamma: 0.50
     epsilon_start: 0.50
     epsilon_min: 0.05
-    epsilon_decay: 0.97         # per fight
+    epsilon_decay: 0.97 # applied after each fight
     warm_start: "rule_table"
     persist: "models/q_table.json"
 
-
-# -----------------------------------------------------------------------------
-# Bots — the test subjects. Ground truth for the corpus.
-# -----------------------------------------------------------------------------
 bots:
   shifter:
     switch_min_seconds: 20.0
@@ -275,14 +231,14 @@ bots:
     novice: {reaction_delay: 1.35, aim_noise: 1.35, dodge_discipline: 0.75}
     regular: {reaction_delay: 1.0, aim_noise: 1.0, dodge_discipline: 1.0}
     expert: {reaction_delay: 0.7, aim_noise: 0.7, dodge_discipline: 1.2}
-  reaction_delay: 0.22          # s; humans are 0.15-0.30
+  reaction_delay: 0.22 # seconds
   aim_noise: 0.08
   rusher:
     aggression: 0.95
     dodge_discipline: 0.25
   kiter:
     target_radius: 240
-    greed: 0.20                 # chance to stay one beat too long
+    greed: 0.20 # chance to stay too long
     dodge_discipline: 0.70
   camper:
     anchor_range: 420
@@ -295,9 +251,6 @@ bots:
     reaction_delay: 0.26
     aim_noise: 0.14
 
-# -----------------------------------------------------------------------------
-# Evaluation
-# -----------------------------------------------------------------------------
 evaluation:
   max_fight_seconds: 150
   max_fight_seconds_long: 150
@@ -313,9 +266,6 @@ evaluation:
     fights: 30
     checkpoint_every: 5
 
-# -----------------------------------------------------------------------------
-# Feel — the numbers that make it pleasant, kept apart from balance
-# -----------------------------------------------------------------------------
 feel:
   hitstop: 0.045
   shake_hit: 0.10
@@ -323,7 +273,7 @@ feel:
   shake_max_px: 6
   telegraph_blink_hz: 3.0
   telegraph_min_duration: 0.30
-  tile_flash_chance: 0.0        # reserved: floor accents
+  tile_flash_chance: 0.0 # not used
   death_slowmo: 0.70
   chip_fade: 0.25
   mode_switch_pulse: 0.35
