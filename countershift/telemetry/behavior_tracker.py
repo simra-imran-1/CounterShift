@@ -1,18 +1,3 @@
-"""Wires the event bus + world snapshots into a SlidingWindow.
-
-WHY THIS EXISTS
-    Something has to sit between "the fight is happening" and "here is a statistically
-    clean window". That is this class. It owns:
-      * the fixed-rate sampler (so features don't depend on frame rate),
-      * the per-sample event counters (attacks, dodges, damage taken),
-      * the telegraph correlation flags used by the "punishes openings" features,
-      * detection of the fight's first N seconds (warm-up) where features are unreliable.
-
-    Separation of concerns: ``window.py`` knows statistics, this file knows game events.
-
-STATUS: implemented telemetry tracker.
-"""
-
 from __future__ import annotations
 
 from countershift.core.events import Event, EventBus, EventKind

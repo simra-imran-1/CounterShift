@@ -1,5 +1,3 @@
-"""Glue between telemetry/style estimates and the policy layer."""
-
 from __future__ import annotations
 
 import contextlib

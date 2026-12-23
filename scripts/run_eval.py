@@ -1,13 +1,3 @@
-"""Run the full evaluation sweep and regenerate every report figure.
-
-    python scripts/run_eval.py                       # base sweep, 20 seeds
-    python scripts/run_eval.py --seeds 5 --workers 4 # quick smoke sweep
-
-Outputs: results/<run_id>/{index.csv,summary.csv} and three graphs in results/.
-This script is the one that must finish in under a couple of minutes — it is run
-often, and slowness here is what stops people from checking their own work.
-"""
-
 from __future__ import annotations
 
 import argparse

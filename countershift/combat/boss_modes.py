@@ -1,21 +1,3 @@
-"""The four boss behavior modes — one class each, registered by BossMode.
-
-WHY THIS EXISTS
-    The FSM from the proposal lives here: each mode is an isolated state machine with its
-    own timers, telegraphs, and exit conditions. Isolating them means the AI layer only
-    ever picks a *mode name*; it never touches movement math.
-
-CONTRACT
-    on_enter(ctx)            -> set timers, play the "tell"
-    tick(ctx, dt) -> BossMode | None   -> act; optionally self-exit
-    on_exit(ctx)             -> clean up (drop shield, cancel telegraph)
-
-    Rules that make it feel fair (see docs/decisions.md):
-      * A committed attack (slam active, melee active) ALWAYS completes.
-      * No damaging mode fires without a visible wind-up of >= telegraph_min_duration.
-      * Shield can be broken early by enough damage (feels earned, not arbitrary).
-"""
-
 from __future__ import annotations
 
 import math

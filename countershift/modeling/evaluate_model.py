@@ -1,19 +1,3 @@
-"""Classifier evaluation: accuracy, confusion, calibration, and robustness.
-
-WHY THIS EXISTS
-    "The classifier works" is meaningless without numbers, and the numbers that matter
-    here are not overall accuracy. They are:
-      * per-class recall, especially HIT_AND_RUN (rare, decision-critical),
-      * confusion between AGG and H&R (the known hard pair — same distance, different
-        *temporal* pattern; this is why hit_and_run_index exists),
-      * calibration (does 0.7 confidence mean 70% right?),
-      * robustness to reaction delay / noise (simulate a human, not a bot).
-
-    These produce the report figures, so the plotting functions live here too.
-
-STATUS: implemented model evaluation helpers.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

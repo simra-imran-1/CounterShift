@@ -1,31 +1,3 @@
-"""Training-set construction: synthetic player corpus with ground-truth style labels.
-
-WHY THIS EXISTS
-    A supervised classifier needs labels. We do not have human data (and cannot collect
-    enough in a semester), so we generate it: scripted bots with *known* archetypes,
-    replayed through the real simulation, sampled at the real window rate. That makes
-    the corpus self-consistent with the live features — the classic mistake is
-    training on offline-generated distributions that the game never actually produces.
-
-DATASET DESIGN
-    For each seeded fight we also randomise the *player* within an archetype:
-      - archetype: berserker(AGG) / turtle(DEF) / opportunist(H&R) / balanced
-      - mixing weight alpha: blend this archetype with a random other one (0..0.5)
-        -> prevents crisp, unrealistic decision boundaries
-      - reaction delay, aim noise, jitter strength, dodge discipline
-      - boss policy is CYCLED (static + every mode + adaptive) so the classifier never
-        learns "this is what an aggressive player looks like against CHASE" only.
-        Debias step, critical, called out in the report.
-
-    Then we label each window by the *archetype* (not by the boss's opinion).
-
-SPLIT POLICY
-    Split by FIGHT, not by window. Windows from the same fight are heavily correlated;
-    splitting them leaks and produces a fake 99% accuracy.
-
-STATUS: implemented corpus builder.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

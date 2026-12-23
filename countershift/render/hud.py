@@ -1,36 +1,3 @@
-"""On-screen information design — and the demo's whole argument.
-
-WHY THIS EXISTS
-    The proposal requires the detected player style and the boss's current mode to be
-    visible. That requirement is the project's biggest presentational asset: for most
-    games an adaptive boss's reasoning is invisible, so nobody believes it is adapting.
-    Here the reasoning is the entertainment.
-
-LAYOUT (logical 960x600)
-    A real layout, not floating widgets: the arena is a framed stage in the middle and
-    the HUD lives in bands above and below it. The first version drew boxless labels at
-    arbitrary coordinates and read as unfinished.
-
-        +----------------------------------------------------------+
-        | THE ADAPTIVE ...............................  00:42       |  top band
-        | [======== boss hp ========]   ● ● ○      SHIELD           |
-        +----------------------------------------------------------+
-        |                     the arena                            |
-        +----------------------------------------------------------+
-        | YOU [====hp====]           SHIELD: wait, then hit         |  bottom band
-        |  HP 130   DODGE ready   ATTACK ready    WASD  CLICK  SPACE|  key legend
-        +----------------------------------------------------------+
-
-INFORMATION HIERARCHY
-    Tier 1 (always, large): boss HP, boss MODE, player HP.
-    Tier 2 (always, small): mode hint, cooldown readiness, controls.
-    Tier 3 (F1): the raw feature vector and policy internals — arrives with M3/M6.
-
-KEY PRINCIPLE: every AI number shown must be a number the code actually uses. No
-decorative meters. The player style chip shows "observing…" until a classifier exists,
-which is exactly what D4 specifies.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

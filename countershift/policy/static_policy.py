@@ -1,5 +1,3 @@
-"""Static boss policies used as honest evaluation controls."""
-
 from __future__ import annotations
 
 from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot

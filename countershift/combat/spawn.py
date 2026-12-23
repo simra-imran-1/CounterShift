@@ -1,13 +1,3 @@
-"""Fight setup: arena, spawn positions, entitiy construction from config.
-
-WHY THIS EXISTS
-    Every experiment must start from an identical, seeded starting state. Scattering
-    spawn logic across the scene code is how you accidentally give the adaptive boss an
-    easier initial spawn than the static one. One function builds a fight, period.
-
-STATUS: implemented fight factory.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -1,21 +1,3 @@
-"""Hierarchical, typed-ish configuration.
-
-WHY THIS EXISTS
-    Every tuning number in CounterShift (speeds, HP, AI thresholds, learning rates,
-    evaluation settings) lives in YAML under ``configs/``. Nothing is hardcoded in
-    gameplay code. That buys us:
-      * one knob to flip for the demo vs. the experiment,
-      * reproducible runs (the resolved config is hashed + saved with results),
-      * teammates can tune balance without touching Python.
-
-DESIGN
-    ``Config`` is a thin wrapper over nested dicts with dot-access (``cfg.get("boss.max_hp")``),
-    safe defaults, and deep-merge so ``configs/base.yaml`` + ``configs/exp_*.yaml`` compose.
-
-    Values keep their *units* as written in the YAML: seconds, pixels, hp, degrees.
-    Nothing here converts them — that happens at the geometry boundary.
-"""
-
 from __future__ import annotations
 
 import copy

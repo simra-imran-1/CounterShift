@@ -1,21 +1,3 @@
-# =============================================================================
-# CounterShift — base configuration
-# -----------------------------------------------------------------------------
-# Every tuning number in the game lives here. Gameplay code must not hardcode
-# values: it reads them from this file through ``core.config.Config``.
-#
-# UNITS  (strict — no exceptions)
-#   px      pixels, logical resolution 960x600
-#   s       seconds (never frames, never ms)
-#   hp      hit points
-#   deg     degrees (converted to radians at the geometry boundary)
-#   /s      per second
-#
-# Sign conventions
-#   boss.closing_positive  +x means the boss moves toward the player
-#   reward.taken is SUBTRACTED, so it is stored as a positive magnitude
-# =============================================================================
-
 meta:
   name: "CounterShift"
   version: "0.3.0"

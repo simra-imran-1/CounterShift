@@ -1,15 +1,3 @@
-"""Seeded RNG plumbing — one object, handed down, logged with every run.
-
-WHY THIS EXISTS
-    Experiments are worthless without reproducibility. Every stochastic choice
-    (bot jitter, spawn offsets, exploration rolls) pulls from an ``Rng`` derived from
-    the run seed. Streams are derived per subsystem, so adding a new random consumer
-    never reshuffles an existing experiment.
-
-    ``Rng(7, "bots").fork("rusher")`` is an independent stream, determined by the
-    (seed, stream-path) pair rather than by the parent's call order.
-"""
-
 from __future__ import annotations
 
 import hashlib

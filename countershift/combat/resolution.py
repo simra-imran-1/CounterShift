@@ -1,16 +1,3 @@
-"""Hit detection, damage application, and the fight outcome check.
-
-WHY THIS EXISTS
-    One place where "did it hit?" and "how much landed?" are answered, so that:
-      * i-frames, dodges and shields are honoured consistently,
-      * every point of damage produces exactly one event (the reward signal and the
-        telemetry both depend on there being no double-counting),
-      * the boss's ``apply_damage`` return value is the honest number the learning
-        reward is built from.
-
-    RULE: no other module writes to ``.hp``. Ever.
-"""
-
 from __future__ import annotations
 
 import math

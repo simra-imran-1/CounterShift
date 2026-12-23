@@ -1,30 +1,3 @@
-"""Pygame window, main loop, and the thin pygame boundary.
-
-WHY THIS EXISTS
-    Exactly one module creates the window. Everything else is pure simulation. That rule
-    is what lets headless evaluation run without a display and lets us unit-test gameplay
-    on a machine with no graphics.
-
-RESPONSIBILITIES
-    * create/scale the window (fixed logical 960x600, letterboxed to the real window)
-    * map mouse -> arena coordinates through that letterbox
-    * own the main loop: fixed-timestep accumulator -> Fight.step -> render
-    * pause (P), debug toggle (F1), restart (R), quit (Esc), remember my policy choice
-    * never contain game logic
-
-FIXED TIMESTEP
-    Render at vsync, simulate at exactly 1/60 s with an accumulator, max 5 catch-up steps
-    per frame. That is what makes the game deterministic enough for replay and keeps the
-    simulation identical to headless.
-
-TWO THINGS THIS APP DOES THAT ARE NOT OBVIOUS
-    1. It hooks ``fight.on_step`` to convert combat events into *visual* effects (hitstop,
-       shake, bursts). The simulation does not know FX exist.
-    2. It fakes the boss's brain for now: until M6 lands, a small debug policy cycles the
-       four modes on a timer so every mode is visible while playtesting. It is clearly
-       labelled and never disguised as AI.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

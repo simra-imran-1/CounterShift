@@ -1,5 +1,3 @@
-"""Construction of the three supported boss policy families."""
-
 from countershift.core.types import BossMode
 from countershift.policy.base import PolicyConfig
 from countershift.policy.rule_policy import RulePolicy

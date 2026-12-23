@@ -1,5 +1,3 @@
-"""The three figures required by the project proposal."""
-
 from pathlib import Path
 
 import pandas as pd

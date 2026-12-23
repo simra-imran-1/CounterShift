@@ -1,8 +1,3 @@
-"""Check the saved style classifier on held-out fights (run train_classifier.py first).
-
-    python scripts/eval_classifier.py
-"""
-
 import argparse
 import json
 import sys

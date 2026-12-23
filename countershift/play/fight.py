@@ -1,33 +1,3 @@
-"""The fight orchestrator: ONE tick = the whole game, in a fixed, documented order.
-
-WHY THIS EXISTS
-    This is the spine of the project. It owns the per-tick pipeline that every other
-    module plugs into, and it is identical for the playable build, headless eval, and
-    replay. If the order here is right, every subsystem stays decoupled; if it is wrong,
-    you get one-frame hit-detection bugs that take days to find.
-
-THE TICK PIPELINE (order is normative — do not reorder without a test)
-    1. advance clock            dt from the Clock (fixed or real)
-    2. poll input               human keyboard / bot / replay -> Intent
-    3. player.update(intent)    movement, cooldowns, attack state machine, dodge
-    4. boss mode tick           the active mode acts (movement, telegraphs, attacks)
-    5. projectiles.update       integrate + wall despawn
-    6. hit resolution           player->boss, boss->player, projectiles->player
-    7. outcome check            hp <= 0 / timeout -> Outcome, end fight
-    8. snapshot world           build the immutable WorldSnapshot
-    9. (telemetry hook)         M3 samples the window from the snapshot
-   10. AI control tick          features -> classify -> decide -> set_mode
-   11. events flush             logger / HUD widgets / audio cues
-   12. render                   *read-only* consumer, skipped when headless
-
-    Steps 1-9 never read AI state. The AI only influences the world through
-    ``boss.set_mode`` — one chokepoint, which is what makes static vs adaptive an
-    honest A/B.
-
-    ``update()`` and ``bus`` are optional injection points so the AI, telemetry and
-    logging can attach later without touching this file.
-"""
-
 from __future__ import annotations
 
 import math

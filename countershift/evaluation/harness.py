@@ -1,31 +1,3 @@
-"""Headless sweep runner: the experiment engine behind every claim in the report.
-
-WHY THIS EXISTS
-    The proposal's evaluation clause: compare static vs adaptive over hundreds of
-    fights. That requires a runner that can execute (policies x bots x seeds) quickly,
-    deterministically, and dump rows a notebook can plot. This is it.
-
-THE EXPERIMENT MATRIX
-    policies : static_chase, static_ranged, static_shield, static_slam,
-               rule_based, q_learning                         (6)
-    bots     : rusher, kiter, camper, random                 (4)
-    seeds    : 0..N-1 (N>=20 for stats, 5 for smoke)               (20)
-    => 840 fights for a full sweep. At ~3-8 ms/fight headless that is seconds.
-
-    Plus a LEARNING CURVE run: same bot, q_learning, 30 sequential fights, one seed
-    stream -> the "it improves" plot. Separate entry point because fights are no longer
-    independent (that is the whole point).
-
-DESIGN DECISIONS THAT MATTER
-    * Fights are independent and parallelisable (multiprocessing.Pool). Learning curves
-      are sequential by nature — keep them in their own runner.
-    * Each fight gets its own logger directory; the sweep writes one index.csv.
-    * Failures are recorded as rows with outcome=aborted, never swallowed: a silent
-      exception in one cell of the matrix is the classic way to get a fake result.
-
-STATUS: implemented headless evaluation matrix.
-"""
-
 from __future__ import annotations
 
 import json

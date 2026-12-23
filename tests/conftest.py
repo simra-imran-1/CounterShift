@@ -1,9 +1,3 @@
-"""Shared pytest fixtures: seeded RNG, a base config, and a headless arena.
-
-WHY: every test must be deterministic. No test may use the global ``random`` module or
-the wall clock. If a test needs randomness it takes the ``rng`` fixture.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

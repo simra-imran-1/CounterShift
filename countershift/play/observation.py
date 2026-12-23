@@ -1,5 +1,3 @@
-"""Single integration seam connecting fights to telemetry and classification."""
-
 from __future__ import annotations
 
 from countershift.core.events import EventBus, ev_style_update

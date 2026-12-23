@@ -1,18 +1,3 @@
-"""Launch the playable build.
-
-    python scripts/run_game.py                 # fight it yourself
-    python scripts/run_game.py --bot-demo      # boss cycles modes so you can see them all
-    python scripts/run_game.py --seed 5
-
-Controls
-    WASD            move
-    mouse           aim
-    left click      attack
-    space           dodge (0.18 s of invulnerability, 1.2 s cooldown)
-    P pause   R restart   Esc/Q quit
-    F1 debug panel   F2 toggle debug mode-cycle   1-4 force a boss mode (debug only)
-"""
-
 from __future__ import annotations
 
 import argparse

@@ -1,9 +1,3 @@
-"""The playable game's own path: detect the player's style, then counter it.
-
-The headless evaluation uses session="bot"; the pygame app uses session="human", which
-applies extra live-play rules. These tests cover the second path.
-"""
-
 from __future__ import annotations
 
 import os

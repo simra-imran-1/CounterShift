@@ -1,22 +1,3 @@
-"""The visual language: palette, spacing, type scale, timing curves.
-
-WHY THIS EXISTS
-    "Visuals and feel" is a real deliverable, not polish. A shape-only game (per the
-    proposal) still has to look *intentional*. This file is the style guide as code so
-    the arena, HUD, and FX cannot drift apart — and so a teammate can reskin everything
-    by editing one file.
-
-DESIGN DIRECTION (v1: "readable arcade")
-    * Dark, low-saturation arena so coloured telegraphs are the only bright things.
-      Bright = "pay attention", and that must be true for damage warnings.
-    * Two hue families only:
-          PLAYER  = cyan/teal       (cool, ownable, "you")
-          BOSS    = magenta/amber   (hot, threat)
-      Style indicators use a third, desaturated set so they never compete with threats.
-    * Boss mode is encoded TWICE — colour + silhouette — because colour alone fails for
-      colour-blind players and on a projector.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

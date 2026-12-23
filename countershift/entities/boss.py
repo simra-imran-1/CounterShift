@@ -1,23 +1,3 @@
-"""The boss entity: stats, phase state, and the FSM *host*.
-
-WHY THIS EXISTS
-    This file is deliberately dumb about AI. It owns health, physics, and *which mode is
-    currently active*, and exposes an API each mode implementation calls. The smart part
-    (which mode to choose) lives in ``policy``. Keeping them apart is the whole
-    architecture: swap the policy, keep the body.
-
-    A mode is a small state machine registered in ``combat/boss_modes.py``:
-
-        on_enter(boss, world)          -> set timers, play the "tell"
-        tick(boss, world, dt)          -> act; optionally self-exit
-        on_exit(boss, world)           -> clean up (drop shield, cancel telegraph)
-
-    ``set_mode`` enforces the fairness rules that make adaptation read as intentional
-    rather than twitchy: minimum dwell, no switching out of a live telegraph except by
-    *restarting* the wind-up (decision D5), and a neutral beat after committed modes
-    (decision D2).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

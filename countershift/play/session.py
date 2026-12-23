@@ -1,22 +1,3 @@
-"""A play session: one or many fights, with cross-fight learning and persistence.
-
-WHY THIS EXISTS
-    Three things span fights and must not live inside ``Fight``:
-      * the Q-table and its epsilon schedule,
-      * the save/load of that memory between sessions,
-      * the "campaign" view a demo needs: fight N of M, cumulative stats, a screen
-        between fights showing what the boss learned.
-
-    Separation: ``Fight`` is one organism; ``Session`` is the lab notebook around it.
-
-DEMO MODE ("the 20-fight campaign")
-    The most compelling single clip for the presentation is: run the same bot 20 times,
-    show the adaptive boss's win rate climb while the static boss's stays flat. That is
-    a ``Session`` with ``policy_kind=q_learning``, ``persist=True``, bot held fixed.
-    Everything needed for that plot comes from ``Session.history``.
-
-"""
-
 from __future__ import annotations
 
 import json

@@ -1,10 +1,3 @@
-"""The demo clip, as a script: same bot, N sequential fights, learner persists.
-
-    python scripts/run_learning_curve.py --policy q_learning --bot rusher --fights 30
-
-Outputs: results/curve_<policy>_<bot>.csv.
-"""
-
 from __future__ import annotations
 
 import sys

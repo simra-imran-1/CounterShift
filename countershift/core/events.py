@@ -1,18 +1,3 @@
-"""Event bus + the canonical event type list.
-
-WHY THIS EXISTS
-    Telemetry, the HUD, audio, and the learning layer all need to know that *something*
-    happened, without combat code importing any of them. Combat emits events; everyone
-    else subscribes. This is also the natural place to define the schema that ends up
-    in the fight CSV, so the data contract lives in one file.
-
-DESIGN
-    * Events are frozen dataclasses with ``t`` (sim seconds) and ``kind``.
-    * The ``EventKind`` enum is the single source of truth for log columns.
-    * ``EventBus`` is synchronous and allocation-light (a dict of lists of callables).
-    * Events are also drained into a bounded log per fight -> replay + analysis.
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict

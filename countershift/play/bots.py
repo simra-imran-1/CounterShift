@@ -1,5 +1,3 @@
-"""Seeded, delayed-reaction controllers used as repeatable player subjects."""
-
 from __future__ import annotations
 
 import math

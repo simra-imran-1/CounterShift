@@ -1,14 +1,3 @@
-"""Arena geometry, walls, and spatial queries.
-
-WHY THIS EXISTS
-    Distance-to-boss is a core AI feature, so geometry must be correct, cheap, and
-    shared. This module also owns "can the boss reach the player here?" and the slide
-    resolution that stops entities sticking to walls.
-
-    Arena is a single rectangular room (the proposal's "single arena"). Every query is
-    written so obstacles can be added later without changing call sites.
-"""
-
 from __future__ import annotations
 
 import math

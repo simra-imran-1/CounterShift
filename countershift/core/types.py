@@ -1,20 +1,3 @@
-"""Shared vocabulary for the whole game. No logic, no imports beyond stdlib.
-
-WHY THIS EXISTS
-    Every subsystem (combat, telemetry, modeling, policy, render) must agree on the
-    same enums and the same *frame-boundary* snapshot objects. Defining them in one
-    leaf module stops circular imports and stops "is it a string or an enum?" bugs.
-
-CONVENTIONS
-    * Everything temporal is in SECONDS (float), never frames.
-    * Positions are pixels in arena space; ``Vec2`` is a plain tuple alias for speed —
-      the simulation is tiny, so readability beats micro-optimisation. If profiling
-      later says otherwise, swap in a small dataclass with __slots__.
-    * Enums are ``str, Enum`` so they serialise to JSON and CSV without conversion.
-
-STATUS: implemented shared types.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field

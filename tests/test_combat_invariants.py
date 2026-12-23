@@ -1,9 +1,3 @@
-"""The mechanics promises from the design docs. Each of these is a "never" in prose.
-
-If one of these fails, the game is lying to the player — and no amount of AI logic
-downstream can fix that.
-"""
-
 from __future__ import annotations
 
 import pathlib

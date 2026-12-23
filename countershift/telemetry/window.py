@@ -1,27 +1,3 @@
-"""Sliding-window ring buffer: the raw material for every feature.
-
-WHY THIS EXISTS
-    The proposal's core trick is turning continuous play into a small statistics
-    problem. That transformation needs a cheap, bounded, uniformly-sampled history.
-    Doing it here (rather than ad-hoc in-game) means the exact same buffer feeds the
-    live HUD and the headless evaluation -> no "it behaves differently in the demo"
-    class of bug.
-
-DESIGN
-    * Fixed-size ring buffer of samples at ``sample_hz`` (20 Hz default, 6 s window
-      -> 120 samples). Bounded memory, O(1) push, O(n) feature extraction at 20 Hz max.
-    * Sample = (t, distance, player_speed, player_attacking, player_dodging, boss_telegraph)
-      plus counters for events that happened since the previous sample.
-    * Event counters (attacks, dodges, damage) are *incremented by the event bus* and
-      snapshotted per sample, so rates are exact rather than sampled approximations.
-
-IMPLEMENTATION NOTES
-    * Store columns in parallel arrays (array('d')) to avoid per-sample object churn.
-    * ``since(duration)`` must return a view, not a copy, on the hot path.
-
-STATUS: implemented sliding time window.
-"""
-
 from __future__ import annotations
 
 from collections import deque

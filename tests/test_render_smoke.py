@@ -1,9 +1,3 @@
-"""The render layer must at least build, tick and draw without exploding.
-
-Uses SDL's dummy video driver, so this runs on a headless CI box — the same trick that
-keeps the whole suite pygame-free for the simulation tests.
-"""
-
 from __future__ import annotations
 
 import itertools

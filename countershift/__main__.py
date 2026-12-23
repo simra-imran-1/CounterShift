@@ -1,5 +1,3 @@
-"""Command-line entry point for CounterShift."""
-
 import argparse
 
 

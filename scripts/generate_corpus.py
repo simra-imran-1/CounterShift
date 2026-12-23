@@ -1,5 +1,3 @@
-"""Generate the reproducible labelled feature corpus used by the NB classifier."""
-
 from pathlib import Path
 import sys
 

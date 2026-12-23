@@ -1,5 +1,3 @@
-"""Metric definitions are quoted in the report; they must match the code exactly."""
-
 import numpy as np
 import pandas as pd
 from countershift.evaluation.metrics import (

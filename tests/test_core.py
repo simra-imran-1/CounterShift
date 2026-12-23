@@ -1,9 +1,3 @@
-"""Core plumbing: config, rng, clock, arena, events.
-
-These are the guarantees everything else leans on, so the assertions are written as
-properties rather than as implementation snapshots.
-"""
-
 from __future__ import annotations
 
 import pytest

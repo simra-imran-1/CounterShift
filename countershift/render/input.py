@@ -1,9 +1,3 @@
-"""Keyboard + mouse -> Intent. Lives here because it is the ONLY thing that needs pygame.
-
-WHY NOT IN entities/: the architecture rule (docs/06) is that pygame is imported only by
-the render layer, so the simulation stays headless-testable. A test enforces it.
-"""
-
 from __future__ import annotations
 
 from typing import Any

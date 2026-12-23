@@ -1,10 +1,3 @@
-"""Fit the style classifier and write a versioned artifact.
-
-    python scripts/train_classifier.py --classifier gnb
-
-Outputs: assets/models/style_classifier.joblib, assets/models/scaler.json, reports/classifier_eval.json
-"""
-
 from __future__ import annotations
 
 import sys

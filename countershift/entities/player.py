@@ -1,23 +1,3 @@
-"""The player entity: movement, attack, dodge, health.
-
-WHY THIS EXISTS
-    The player is the *observed system*. Every AI feature (attack rate, dodge rate,
-    mean distance, idle ratio) is derived from what this entity does, so its state must
-    be exposed in a clean, loggable snapshot — and its mechanics must be identical for
-    a human and for every bot, or the classifier learns the wrong thing.
-
-MECHANICS (v1)
-    * Move: WASD, ~220 px/s, instant direction (no momentum) for crisp feel.
-    * Attack: short-range melee arc, ~0.35 s cooldown, 12 dmg, tiny forward lunge.
-    * Dodge: 0.18 s i-frames + dash, 1.20 s cooldown (decision D1: full i-frames).
-    * Health: 100 HP, no regen.
-
-DESIGN RULES
-    * No rendering, no pygame, no input reading — ``Intent`` in, ``PlayerSnapshot`` out.
-    * ``apply_damage`` is the only way hp goes down, so i-frames are honoured in exactly
-      one place. Nothing outside ``combat/resolution.py`` should call it.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable

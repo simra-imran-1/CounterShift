@@ -1,23 +1,3 @@
-"""Arena + entity rendering: the world layer under the HUD.
-
-WHY THIS EXISTS
-    Kept separate from ``hud.py`` because they change at different rates: the arena view
-    changes when the *look* changes, the HUD changes when the *AI* changes.
-
-SILHOUETTES (mode must be readable without colour)
-    CHASE        forward-spiked circle
-    RANGED       diamond with a forward barrel
-    SHIELD       circle with a heavy front arc
-    SLAM         flat-bottomed hexagon + ground ring
-    REPOSITION   plain dim circle
-
-TELEGRAPHS
-    Drawn from the SAME numbers the hit test uses (``HitResolver``), so "it looked like
-    it should have missed" can never be a bug report. Growth uses ease-out so the tell
-    snaps to full size at the moment it fires — that is what makes a wind-up feel
-    dangerous instead of decorative.
-"""
-
 from __future__ import annotations
 
 import math

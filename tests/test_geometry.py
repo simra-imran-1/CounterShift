@@ -1,5 +1,3 @@
-"""Geometry is the foundation of every AI feature — test it first and hardest."""
-
 from __future__ import annotations
 
 import itertools

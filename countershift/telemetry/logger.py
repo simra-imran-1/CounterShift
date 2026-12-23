@@ -1,29 +1,3 @@
-"""Fight logging: events + per-sample features + run manifest, all to disk.
-
-WHY THIS EXISTS
-    Evaluation ("hundreds of fights") is only as good as the data it produces. This
-    module defines the on-disk contract so analysis scripts, notebooks, and the report
-    can be written against a stable schema.
-
-OUTPUT LAYOUT (one fight)
-    data/fights/<run_id>/<fight_id>/
-        manifest.json     config hash, seed, boss policy, bot kind, versions, timestamps
-        events.csv        one row per Event (kind, t, payload_json)
-        samples.csv       one row per FeatureVector (+ boss mode, style label at that t)
-        outcome.json      Outcome, duration, damage dealt/taken, mode-switch count
-
-OUTPUT LAYOUT (a sweep)
-    data/sweeps/<run_id>/index.csv   one row per fight: seed, policy, bot, outcome, duration
-
-IMPLEMENTATION NOTES
-    * Buffered writers, flush every N rows; a swept run must not open/close per row.
-    * Column order comes from ``FeatureVector.to_row()`` key order (Python dicts are
-      ordered) so pandas reads it without schema hints.
-    * Never write partial files: write to ``.tmp`` then rename on close.
-
-STATUS: implemented CSV fight logger.
-"""
-
 from __future__ import annotations
 
 import csv

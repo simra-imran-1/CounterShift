@@ -1,5 +1,3 @@
-"""Small helpers with no dependencies on game state."""
-
 from countershift.utils.geometry import (
     angle_between,
     clamp,

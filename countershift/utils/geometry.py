@@ -1,13 +1,3 @@
-"""Vector helpers. Pure, tiny, unit-tested — used by sim, AI, and render alike.
-
-CONVENTIONS
-    * All angles in RADIANS internally; degrees only at the config/HUD boundary.
-    * No numpy here: these are called a few thousand times per fight and numpy's
-      per-call overhead dominates at these sizes. Use math.
-    * Degenerate inputs never raise and never return NaN: zero-length vectors return
-      the documented fallback.
-"""
-
 from __future__ import annotations
 
 import math

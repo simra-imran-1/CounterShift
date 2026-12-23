@@ -1,16 +1,3 @@
-"""Projectiles: the boss's ranged pressure.
-
-WHY THIS EXISTS
-    Projectiles are the main thing a "kiter" or "camper" player has to react to, so they
-    are a first-class mechanism with their own pooling and swept hit-testing.
-
-DESIGN
-    * Fixed-capacity pool, no per-shot allocation (thousands of projectiles across a
-      headless sweep; GC pauses would wreck the timing).
-    * Straight-line motion (``homing`` reserved for later), swept segment-vs-circle so a
-      fast projectile never tunnels through the player.
-"""
-
 from __future__ import annotations
 
 import math

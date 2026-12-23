@@ -1,34 +1,3 @@
-"""Baseline adaptive boss: a hand-written counter table. THE SAFETY NET.
-
-WHY THIS EXISTS
-    The proposal calls for a "guaranteed working adaptive boss" before any learning.
-    This is it. It is also the control condition: if learning cannot beat this table
-    in headless evaluation, the learning is not helping and that is a finding worth
-    reporting (and a much better report than a broken one).
-
-THE COUNTER TABLE (v1 — tune in the balance pass)
-    ┌───────────────┬──────────────────┬─────────────────────────────────────────┐
-    │ Player style  │ Boss mode        │ Why                                     │
-    ├───────────────┼──────────────────┼─────────────────────────────────────────┤
-    │ AGGRESSIVE    │ SHIELD           │ rushing into a shield gets you riposted │
-    │ DEFENSIVE     │ RANGED           │ refuse to let them camp at range        │
-    │  (in turn)    │ then SLAM        │ punishes staying in close after it      │
-    │ HIT_AND_RUN   │ CHASE            │ measured best static response            │
-    │ UNKNOWN       │ CHASE            │ safe default, keeps pressure on         │
-    └───────────────┴──────────────────┴─────────────────────────────────────────┘
-
-    Secondary rule: if a mode is on cooldown or just failed (e.g. slam whiffed),
-    fall through to a ranked alternates list instead of freezing. That fallthrough is
-    where most "the adaptive boss looks dumb" bugs come from.
-
-    Tertiary rule (health bracket): below enrage_hp_frac, prefer RANGED/SLAM (the boss
-    becomes desperate) — this is a flavour decision that also makes the last third of
-    the fight feel distinct.
-
-The policy is intentionally deterministic: all variability comes from the observed style
-and the configured availability/cooldowns.
-"""
-
 from __future__ import annotations
 
 from countershift.core.types import BossMode, Decision, PlayerStyle, WorldSnapshot

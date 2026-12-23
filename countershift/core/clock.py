@@ -1,17 +1,3 @@
-"""Time source. The ONLY place that asks the wall clock.
-
-WHY THIS EXISTS
-    Headless evaluation must run fast and reproducibly. If gameplay code calls
-    ``pygame.time.Clock`` or ``time.time`` directly, headless mode either breaks or
-    becomes untestable. So the whole game reads time from a Clock object:
-
-        RealTimeClock    : wall clock, capped dt, for the playable build
-        FixedStepClock   : advances a virtual clock by exactly dt per tick, no sleeping
-        AcceleratedClock : fixed step x speed multiplier, for "watch it learn" replays
-
-    Rule: nothing outside this module (and render/app.py) imports ``time``.
-"""
-
 from __future__ import annotations
 
 import time

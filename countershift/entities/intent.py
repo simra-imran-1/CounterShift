@@ -1,16 +1,3 @@
-"""Input intents — the contract between "whoever is driving" and the player entity.
-
-WHY THIS EXISTS
-    The player is driven by three very different things: a keyboard, a scripted bot, and
-    a recorded action trace. If the player entity read pygame directly we could never run
-    headless. So everything upstream of the player produces an ``Intent`` and the player
-    entity only knows about intents.
-
-    human  -> KeyboardSource  --.
-    bot    -> BotController   ---+--> Intent --> Player.update() --> World
-    replay -> ReplaySource    --'
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
