@@ -18,16 +18,6 @@ BRACKETS: tuple[int, ...] = (1, 2, 3)  # phase 1/2/3 (see Boss.phase)
 
 
 class QTable:
-    """The 3 x 3 x 4 table + its update rule. Deliberately a plain nested dict.
-
-    Table operations:
-        * ``q(style, bracket, mode) -> float`` with default 0.0
-        * ``update(...)`` — one TD step, clipped
-        * ``best(style, bracket, available) -> (mode, value)`` respecting cooldowns
-        * ``to_json`` / ``from_json``; ``as_frame()`` for the report heatmap
-        * ``seed_from_rules(rule_table, value=1.0)`` — warm start
-    """
-
     def __init__(self) -> None:
         self.values: dict[tuple[PlayerStyle, int, BossMode], float] = {}
 
